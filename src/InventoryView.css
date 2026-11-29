@@ -1,0 +1,297 @@
+/* ========================================
+   InventoryView & Table Styles
+   ======================================== */
+
+.iv-page,
+.iv-page * {
+    box-sizing: border-box;
+}
+
+.iv-page {
+    background-color: #f8fafc;
+    color: #475569;
+    padding: 20px 24px;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+.iv-header {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+.iv-header h2 {
+    margin: 0 0 8px;
+    color: #0f172a;
+    font-size: 24px;
+}
+
+.iv-header p {
+    margin: 0 0 12px;
+    color: #475569;
+    font-size: 16px;
+}
+
+.iv-error-box {
+    min-height: 24px;
+    margin-bottom: 10px;
+}
+
+.iv-error-text {
+    margin: 0;
+    color: #b00020;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.iv-layout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: flex-start;
+    width: 100%;
+}
+
+.iv-sidebar {
+    flex: 1 1 230px;
+    min-width: 0;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px;
+}
+
+.iv-main {
+    flex: 2 1 320px;
+    min-width: 0;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px;
+}
+
+.iv-sidebar-title {
+    margin: 0 0 10px;
+    color: #0f172a;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.iv-tree-btn {
+    display: block;
+    width: 100%;
+    padding: 6px 8px;
+    margin-bottom: 4px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: transparent;
+    color: #0f172a;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.iv-tree-btn:hover {
+    background-color: #f8fafc;
+}
+
+.iv-tree-btn.is-selected {
+    background-color: #e2f1ed;
+    border-color: #0f766e;
+    font-weight: 600;
+}
+
+/* ========================================
+   Buttons & Inputs
+   ======================================== */
+
+.iv-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 14px;
+    border: 1px solid #0f766e;
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #0f766e;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    max-width: 100%;
+}
+
+.iv-btn:hover {
+    background-color: #e2f1ed;
+}
+
+.iv-btn-primary {
+    background-color: #0f766e;
+    color: #ffffff;
+}
+
+.iv-btn-primary:hover {
+    background-color: #115e59;
+}
+
+.iv-btn-danger {
+    background-color: #ffffff;
+    border-color: #b00020;
+    color: #b00020;
+}
+
+.iv-btn-danger:hover {
+    background-color: #fdecee;
+}
+
+.iv-btn-sm {
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+.iv-input,
+.iv-select {
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    max-width: 100%;
+}
+
+/* ========================================
+   Location Detail & Forms
+   ======================================== */
+
+.iv-breadcrumb {
+    margin: 0 0 8px;
+    color: #475569;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.iv-location-heading {
+    margin: 0 0 12px;
+    color: #0f172a;
+    font-size: 20px;
+    overflow-wrap: anywhere;
+}
+
+.iv-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 15px;
+}
+
+.iv-box-form {
+    margin-bottom: 15px;
+    background-color: #f8fafc;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    width: 100%;
+}
+
+.iv-box-form .iv-input {
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.iv-sublist {
+    margin: 6px 0 15px;
+    padding-left: 20px;
+}
+
+.iv-sublist li {
+    margin-bottom: 6px;
+}
+
+/* ========================================
+   Items Table
+   ======================================== */
+
+.iv-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+}
+
+.iv-table th {
+    padding: 10px 12px;
+    background-color: #e2f1ed;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    border: 1px solid #e2e8f0;
+}
+
+.iv-table td {
+    padding: 10px 12px;
+    color: #475569;
+    font-size: 14px;
+    text-align: left;
+    border: 1px solid #e2e8f0;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.iv-table tr.is-highlighted {
+    background-color: #e2f1ed;
+}
+
+.iv-item-link {
+    border: 0;
+    background-color: transparent;
+    padding: 0;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.iv-item-link:hover {
+    color: #0f766e;
+    text-decoration: underline;
+}
+
+.iv-path-text {
+    color: #0f766e;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.iv-muted {
+    color: #475569;
+    font-size: 14px;
+}
+
+.iv-empty-italic {
+    color: #475569;
+    font-size: 14px;
+    font-style: italic;
+}
+
+/* ========================================
+   Compact Viewport Adjustment
+   ======================================== */
+
+@media (max-width: 640px) {
+    .iv-page {
+        padding: 14px 12px;
+    }
+
+    .iv-sidebar,
+    .iv-main {
+        flex: 1 1 100%;
+        padding: 12px;
+    }
+}
