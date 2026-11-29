@@ -1,8 +1,10 @@
-
 const express = require('express');
+const requireAuth = require('./requireAuth');
 
 function createItemRouter(db) {
   const router = express.Router();
+
+  router.use(requireAuth(db));
 
   const fields = `
     id,
@@ -17,22 +19,21 @@ function createItemRouter(db) {
   const select = db.prepare(`
     SELECT ${fields}
     FROM items
-    WHERE id = ?
+    WHERE id = ? AND user_id = ?
   `);
 
   const selectLocation = db.prepare(
-    'SELECT id FROM locations WHERE id = ?'
+    'SELECT id FROM locations WHERE id = ? AND user_id = ?'
   );
 
   const selectCategory = db.prepare(
-    'SELECT id FROM categories WHERE id = ?'
+    'SELECT id FROM categories WHERE id = ? AND user_id = ?'
   );
-
 
   router.get('/', (req, res) => {
     const { locationId, search } = req.query;
-    const conditions = [];
-    const params = [];
+    const conditions = ['user_id = ?'];
+    const params = [req.user.id];
 
     if (locationId !== undefined) {
       const id = Number(locationId);
@@ -47,7 +48,7 @@ function createItemRouter(db) {
         });
       }
 
-      if (!selectLocation.get(id)) {
+      if (!selectLocation.get(id, req.user.id)) {
         return res.status(404).json({
           error: 'Location not found'
         });
@@ -60,10 +61,11 @@ function createItemRouter(db) {
           SELECT locations.id
           FROM locations
           JOIN location_branch ON locations.parent_id = location_branch.id
+          WHERE locations.user_id = ?
         )
         SELECT id FROM location_branch
       )`);
-      params.push(id);
+      params.push(id, req.user.id);
     }
 
     if (search !== undefined) {
@@ -81,9 +83,7 @@ function createItemRouter(db) {
       }
     }
 
-    const whereClause = conditions.length
-      ? `WHERE ${conditions.join(' AND ')}`
-      : '';
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const items = db.prepare(`
       SELECT ${fields}
@@ -104,7 +104,7 @@ function createItemRouter(db) {
       });
     }
 
-    const item = select.get(id);
+    const item = select.get(id, req.user.id);
 
     if (!item) {
       return res.status(404).json({
@@ -176,7 +176,7 @@ function createItemRouter(db) {
       });
     }
 
-    if (!selectLocation.get(locationId)) {
+    if (!selectLocation.get(locationId, req.user.id)) {
       return res.status(404).json({
         error: 'Location not found'
       });
@@ -189,7 +189,7 @@ function createItemRouter(db) {
         });
       }
 
-      if (!selectCategory.get(categoryId)) {
+      if (!selectCategory.get(categoryId, req.user.id)) {
         return res.status(404).json({
           error: 'Category not found'
         });
@@ -202,22 +202,23 @@ function createItemRouter(db) {
         description,
         quantity,
         location_id,
-        category_id
+        category_id,
+        user_id
       )
-      VALUES (?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?)
     `).run(
       name.trim(),
       description,
       quantity,
       locationId,
-      categoryId
+      categoryId,
+      req.user.id
     );
 
     res.status(201)
       .location(`/api/items/${result.lastInsertRowid}`)
-      .json(select.get(result.lastInsertRowid));
+      .json(select.get(result.lastInsertRowid, req.user.id));
   });
-
 
   router.patch('/:id', (req, res) => {
     const id = Number(req.params.id);
@@ -228,7 +229,7 @@ function createItemRouter(db) {
       });
     }
 
-    const item = select.get(id);
+    const item = select.get(id, req.user.id);
 
     if (!item) {
       return res.status(404).json({
@@ -315,7 +316,7 @@ function createItemRouter(db) {
           });
         }
 
-        if (!selectCategory.get(categoryId)) {
+        if (!selectCategory.get(categoryId, req.user.id)) {
           return res.status(404).json({
             error: 'Category not found'
           });
@@ -332,7 +333,7 @@ function createItemRouter(db) {
         });
       }
 
-      if (!selectLocation.get(locationId)) {
+      if (!selectLocation.get(locationId, req.user.id)) {
         return res.status(404).json({
           error: 'Location not found'
         });
@@ -346,17 +347,18 @@ function createItemRouter(db) {
           quantity = ?,
           category_id = ?,
           location_id = ?
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `).run(
       name,
       description,
       quantity,
       categoryId,
       locationId,
-      id
+      id,
+      req.user.id
     );
 
-    res.json(select.get(id));
+    res.json(select.get(id, req.user.id));
   });
 
   router.delete('/:id', (req, res) => {
@@ -368,7 +370,7 @@ function createItemRouter(db) {
       });
     }
 
-    const item = select.get(id);
+    const item = select.get(id, req.user.id);
 
     if (!item) {
       return res.status(404).json({
@@ -377,8 +379,8 @@ function createItemRouter(db) {
     }
 
     db.prepare(
-      'DELETE FROM items WHERE id = ?'
-    ).run(id);
+      'DELETE FROM items WHERE id = ? AND user_id = ?'
+    ).run(id, req.user.id);
 
     res.status(204).end();
   });

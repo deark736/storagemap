@@ -1,13 +1,32 @@
-
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const express = require('express');
 const { initializeDatabase } = require('./database');
 const createItemRouter = require('./items');
+const { createSession } = require('./sessions');
+
+function createTestUser(db, username = 'testuser') {
+  const userId = db.prepare(`
+    INSERT INTO users (username, email, password_hash)
+    VALUES (?, ?, ?)
+  `).run(
+    username,
+    `${username}@example.com`,
+    'test-hash'
+  ).lastInsertRowid;
+
+  const token = createSession(db, userId);
+
+  return {
+    id: userId,
+    cookie: `storagemap_session=${token}`
+  };
+}
 
 async function withItemApi(run) {
   const db = initializeDatabase(new Database(':memory:'));
+  const user = createTestUser(db);
 
   const app = express();
   app.use(express.json());
@@ -22,26 +41,30 @@ async function withItemApi(run) {
     const request = (path, method = 'GET', body) =>
       fetch(`${base}${path}`, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: user.cookie
+        },
         ...(body !== undefined
           ? { body: JSON.stringify(body) }
           : {})
       });
 
     const insertLocation = db.prepare(
-      'INSERT INTO locations (name) VALUES (?)'
+      'INSERT INTO locations (name, user_id) VALUES (?, ?)'
     );
 
-    const garageId = insertLocation.run('Garage').lastInsertRowid;
-    const kitchenId = insertLocation.run('Kitchen').lastInsertRowid;
-    const bedroomId = insertLocation.run('Bedroom').lastInsertRowid;
+    const garageId = insertLocation.run('Garage', user.id).lastInsertRowid;
+    const kitchenId = insertLocation.run('Kitchen', user.id).lastInsertRowid;
+    const bedroomId = insertLocation.run('Bedroom', user.id).lastInsertRowid;
 
     const categoryId = db.prepare(
-      'INSERT INTO categories (name) VALUES (?)'
-    ).run('Tools').lastInsertRowid;
+      'INSERT INTO categories (name, user_id) VALUES (?, ?)'
+    ).run('Tools', user.id).lastInsertRowid;
 
     await run({
       db,
+      user,
       request,
       garageId,
       kitchenId,
@@ -181,7 +204,6 @@ test('item API filters items by storage location', async () => {
   });
 });
 
-
 test('item API searches item names case-insensitively', async () => {
   await withItemApi(async ({
     request,
@@ -246,8 +268,6 @@ test('item API searches item names case-insensitively', async () => {
   });
 });
 
-
-
 test('item API rejects invalid location filters combined with search', async () => {
   await withItemApi(async ({ request, garageId }) => {
     const invalidLocations = [
@@ -275,13 +295,14 @@ test('item API rejects invalid location filters combined with search', async () 
 });
 
 test('item API location filter includes descendant locations', async () => {
-  await withItemApi(async ({ db, request }) => {
+  await withItemApi(async ({ db, user, request }) => {
     const roomId = db.prepare(
-      'INSERT INTO locations (name) VALUES (?)'
-    ).run('Room').lastInsertRowid;
+      'INSERT INTO locations (name, user_id) VALUES (?, ?)'
+    ).run('Room', user.id).lastInsertRowid;
+
     const drawerId = db.prepare(
-      'INSERT INTO locations (name, parent_id) VALUES (?, ?)'
-    ).run('Drawer', roomId).lastInsertRowid;
+      'INSERT INTO locations (name, parent_id, user_id) VALUES (?, ?, ?)'
+    ).run('Drawer', roomId, user.id).lastInsertRowid;
 
     await request('/', 'POST', {
       name: 'Watch',
@@ -717,5 +738,356 @@ test('item API rejects invalid editing and deletion IDs', async () => {
     );
 
     assert.equal(missingDelete.status, 404);
+  });
+});
+
+test('item API rejects unauthenticated requests', async () => {
+  const db = initializeDatabase(new Database(':memory:'));
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/items', createItemRouter(db));
+
+  const server = app.listen(0);
+
+  try {
+    const base =
+      `http://127.0.0.1:${server.address().port}/api/items`;
+
+    const request = (path, method = 'GET', body) =>
+      fetch(`${base}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        ...(body !== undefined
+          ? { body: JSON.stringify(body) }
+          : {})
+      });
+
+    assert.equal((await request('/')).status, 401);
+    assert.equal((await request('/1')).status, 401);
+
+    assert.equal(
+      (await request('/?search=hammer')).status,
+      401
+    );
+
+    assert.equal(
+      (await request('/?locationId=1')).status,
+      401
+    );
+
+    assert.equal(
+      (await request('/', 'POST', {
+        name: 'Hammer',
+        locationId: 1
+      })).status,
+      401
+    );
+
+    assert.equal(
+      (await request('/1', 'PATCH', {
+        name: 'Screwdriver'
+      })).status,
+      401
+    );
+
+    assert.equal(
+      (await request('/1', 'DELETE')).status,
+      401
+    );
+
+    const invalidSession = await fetch(base, {
+      headers: {
+        Cookie: `storagemap_session=${'0'.repeat(64)}`
+      }
+    });
+
+    assert.equal(invalidSession.status, 401);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+  }
+});
+
+test('item API isolates items between users', async () => {
+  const db = initializeDatabase(new Database(':memory:'));
+  const alice = createTestUser(db, 'alice');
+  const bob = createTestUser(db, 'bob');
+
+  const insertLocation = db.prepare(
+    'INSERT INTO locations (name, user_id) VALUES (?, ?)'
+  );
+
+  const aliceLocationId =
+    insertLocation.run('Garage', alice.id).lastInsertRowid;
+
+  const bobLocationId =
+    insertLocation.run('Bedroom', bob.id).lastInsertRowid;
+
+  const insertCategory = db.prepare(
+    'INSERT INTO categories (name, user_id) VALUES (?, ?)'
+  );
+
+  const aliceCategoryId =
+    insertCategory.run('Tools', alice.id).lastInsertRowid;
+
+  const bobCategoryId =
+    insertCategory.run('Accessories', bob.id).lastInsertRowid;
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/items', createItemRouter(db));
+
+  const server = app.listen(0);
+
+  try {
+    const base =
+      `http://127.0.0.1:${server.address().port}/api/items`;
+
+    const request = (user, path, method = 'GET', body) =>
+      fetch(`${base}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: user.cookie
+        },
+        ...(body !== undefined
+          ? { body: JSON.stringify(body) }
+          : {})
+      });
+
+    const aliceResponse = await request(alice, '/', 'POST', {
+      name: 'Hammer',
+      locationId: aliceLocationId,
+      categoryId: aliceCategoryId
+    });
+
+    assert.equal(aliceResponse.status, 201);
+    const aliceItem = await aliceResponse.json();
+
+    const bobResponse = await request(bob, '/', 'POST', {
+      name: 'Small Hammer',
+      locationId: bobLocationId,
+      categoryId: bobCategoryId
+    });
+
+    assert.equal(bobResponse.status, 201);
+    const bobItem = await bobResponse.json();
+
+    assert.deepEqual(
+      await (await request(alice, '/')).json(),
+      [aliceItem]
+    );
+
+    assert.deepEqual(
+      await (await request(bob, '/')).json(),
+      [bobItem]
+    );
+
+    assert.deepEqual(
+      await (await request(alice, '/?search=hammer')).json(),
+      [aliceItem]
+    );
+
+    assert.deepEqual(
+      await (await request(bob, '/?search=hammer')).json(),
+      [bobItem]
+    );
+
+    assert.deepEqual(
+      await (await request(
+        bob, `/?locationId=${bobLocationId}`
+      )).json(),
+      [bobItem]
+    );
+
+    assert.equal(
+      (await request(
+        bob, `/?locationId=${aliceLocationId}`
+      )).status,
+      404
+    );
+
+    assert.equal(
+      (await request(
+        bob, `/?search=hammer&locationId=${aliceLocationId}`
+      )).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, `/${aliceItem.id}`)).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, `/${aliceItem.id}`, 'PATCH', {
+        name: 'Changed Hammer'
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, `/${aliceItem.id}`, 'DELETE')).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, '/', 'POST', {
+        name: 'Screwdriver',
+        locationId: aliceLocationId
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, '/', 'POST', {
+        name: 'Screwdriver',
+        locationId: bobLocationId,
+        categoryId: aliceCategoryId
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, `/${bobItem.id}`, 'PATCH', {
+        locationId: aliceLocationId
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, `/${bobItem.id}`, 'PATCH', {
+        categoryId: aliceCategoryId
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(bob, '/', 'POST', {
+        name: 'Screwdriver',
+        locationId: bobLocationId,
+        user_id: alice.id
+      })).status,
+      400
+    );
+
+    assert.equal(
+      (await request(bob, `/${bobItem.id}`, 'PATCH', {
+        user_id: alice.id
+      })).status,
+      400
+    );
+
+    assert.deepEqual(
+      await (await request(alice, `/${aliceItem.id}`)).json(),
+      aliceItem
+    );
+
+    assert.deepEqual(
+      await (await request(bob, `/${bobItem.id}`)).json(),
+      bobItem
+    );
+
+    const owners = db.prepare(`
+      SELECT id, user_id
+      FROM items
+      ORDER BY id
+    `).all();
+
+    assert.deepEqual(owners, [
+      { id: aliceItem.id, user_id: alice.id },
+      { id: bobItem.id, user_id: bob.id }
+    ]);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+  }
+});
+
+test('item API protects unassigned legacy items and references', async () => {
+  await withItemApi(async ({ db, request, garageId }) => {
+    const legacyLocationId = db.prepare(`
+      INSERT INTO locations (name)
+      VALUES (?)
+    `).run('Legacy Garage').lastInsertRowid;
+
+    const legacyCategoryId = db.prepare(`
+      INSERT INTO categories (name)
+      VALUES (?)
+    `).run('Legacy Tools').lastInsertRowid;
+
+    const legacyItemId = db.prepare(`
+      INSERT INTO items (name, location_id, category_id)
+      VALUES (?, ?, ?)
+    `).run(
+      'Legacy Hammer',
+      legacyLocationId,
+      legacyCategoryId
+    ).lastInsertRowid;
+
+    assert.deepEqual(
+      await (await request('/')).json(),
+      []
+    );
+
+    assert.deepEqual(
+      await (await request('/?search=hammer')).json(),
+      []
+    );
+
+    assert.equal(
+      (await request(`/${legacyItemId}`)).status,
+      404
+    );
+
+    assert.equal(
+      (await request(`/${legacyItemId}`, 'PATCH', {
+        name: 'Changed Hammer'
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request(`/${legacyItemId}`, 'DELETE')).status,
+      404
+    );
+
+    assert.equal(
+      (await request(
+        `/?locationId=${legacyLocationId}`
+      )).status,
+      404
+    );
+
+    assert.equal(
+      (await request('/', 'POST', {
+        name: 'Screwdriver',
+        locationId: legacyLocationId
+      })).status,
+      404
+    );
+
+    assert.equal(
+      (await request('/', 'POST', {
+        name: 'Screwdriver',
+        locationId: garageId,
+        categoryId: legacyCategoryId
+      })).status,
+      404
+    );
+
+    const legacy = db.prepare(`
+      SELECT name, location_id, category_id, user_id
+      FROM items
+      WHERE id = ?
+    `).get(legacyItemId);
+
+    assert.deepEqual(legacy, {
+      name: 'Legacy Hammer',
+      location_id: legacyLocationId,
+      category_id: legacyCategoryId,
+      user_id: null
+    });
   });
 });
