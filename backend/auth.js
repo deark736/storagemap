@@ -1,10 +1,9 @@
-
 const express = require('express');
+const requireAuth = require('./requireAuth');
 const { hashPassword, verifyPassword } = require('./passwords');
 const {
   createSession,
   getSessionToken,
-  getSessionUser,
   deleteSession,
   setSessionCookie,
   clearSessionCookie
@@ -99,7 +98,6 @@ function createAuthRouter(db) {
     }
   });
 
-
   router.post('/login', async (req, res, next) => {
     const { identifier, password } = req.body || {};
 
@@ -153,25 +151,9 @@ function createAuthRouter(db) {
     }
   });
 
-  router.get('/me', (req, res, next) => {
-    try {
-      const token = getSessionToken(req);
-      const user = getSessionUser(db, token);
-
-      if (!user) {
-        return res.status(401).json({
-          error: 'Authentication required'
-        });
-      }
-
-      res.set('Cache-Control', 'no-store');
-
-      return res.status(200).json(user);
-    } catch (error) {
-      return next(error);
-    }
+  router.get('/me', requireAuth(db), (req, res) => {
+    return res.status(200).json(req.user);
   });
-
 
   router.post('/logout', (req, res, next) => {
     try {

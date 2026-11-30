@@ -4,6 +4,8 @@ import brandIcon from '../assets/images/organize.svg';
 
 function Navbar({
   isLoggedIn,
+  user,
+  isAuthBusy,
   onLogout,
   currentView,
   setCurrentView
@@ -11,13 +13,17 @@ function Navbar({
   const [menuOpen, setMenuOpen] = useState(false);
 
   function navigateTo(view) {
+    if (isAuthBusy) return;
+
     setCurrentView(view);
     setMenuOpen(false);
   }
 
-  function handleLogout() {
-    onLogout();
-    navigateTo('home');
+  async function handleLogout() {
+    if (isAuthBusy) return;
+
+    setMenuOpen(false);
+    await onLogout();
   }
 
   const navigationLinks = [
@@ -39,6 +45,7 @@ function Navbar({
           className="public-brand"
           onClick={() => navigateTo('home')}
           aria-label="StorageMap home"
+          disabled={isAuthBusy}
         >
           <img src={brandIcon} alt="" />
           <span>StorageMap</span>
@@ -51,6 +58,7 @@ function Navbar({
           aria-expanded={menuOpen}
           aria-controls="public-navigation"
           onClick={() => setMenuOpen(open => !open)}
+          disabled={isAuthBusy}
         >
           <svg
             viewBox="0 0 24 24"
@@ -86,6 +94,7 @@ function Navbar({
                   currentView === link.view ? 'page' : undefined
                 }
                 onClick={() => navigateTo(link.view)}
+                disabled={isAuthBusy}
               >
                 {link.label}
               </button>
@@ -96,15 +105,16 @@ function Navbar({
             {isLoggedIn ? (
               <>
                 <span className="public-user-greeting">
-                  Hello, User
+                  Hello, {user.username}
                 </span>
 
                 <button
                   type="button"
                   className="public-button public-button-secondary"
                   onClick={handleLogout}
+                  disabled={isAuthBusy}
                 >
-                  Log Out
+                  {isAuthBusy ? 'Logging out...' : 'Log Out'}
                 </button>
               </>
             ) : (
@@ -118,6 +128,7 @@ function Navbar({
                     currentView === 'login' ? 'page' : undefined
                   }
                   onClick={() => navigateTo('login')}
+                  disabled={isAuthBusy}
                 >
                   Log In
                 </button>
@@ -129,6 +140,7 @@ function Navbar({
                     currentView === 'signup' ? 'page' : undefined
                   }
                   onClick={() => navigateTo('signup')}
+                  disabled={isAuthBusy}
                 >
                   Sign Up
                 </button>

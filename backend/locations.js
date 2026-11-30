@@ -1,18 +1,32 @@
 const express = require('express');
+const requireAuth = require('./requireAuth');
 
 function createLocationRouter(db) {
   const router = express.Router();
-  const select = db.prepare('SELECT id, name, parent_id AS parentId FROM locations WHERE id = ?');
+
+  router.use(requireAuth(db));
+
+  const select = db.prepare(`
+    SELECT id, name, parent_id AS parentId
+    FROM locations
+    WHERE id = ? AND user_id = ?
+  `);
 
   router.get('/', (req, res) => {
-    const locations = db.prepare('SELECT id, name, parent_id AS parentId FROM locations ORDER BY id').all();
+    const locations = db.prepare(`
+      SELECT id, name, parent_id AS parentId
+      FROM locations
+      WHERE user_id = ?
+      ORDER BY id
+    `).all(req.user.id);
+
     res.json(locations);
   });
 
   router.get('/:id', (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid location ID' });
-    const location = select.get(id);
+    const location = select.get(id, req.user.id);
     if (!location) return res.status(404).json({ error: 'Location not found' });
     res.json(location);
   });
@@ -25,11 +39,17 @@ function createLocationRouter(db) {
     if (parentId !== null && (!Number.isSafeInteger(parentId) || parentId < 1)) {
       return res.status(400).json({ error: 'Invalid parentId' });
     }
-    if (parentId !== null && !select.get(parentId)) {
+    if (parentId !== null && !select.get(parentId, req.user.id)) {
       return res.status(404).json({ error: 'Parent location not found' });
     }
-    const result = db.prepare('INSERT INTO locations (name, parent_id) VALUES (?, ?)').run(name.trim(), parentId);
-    res.status(201).location(`/api/locations/${result.lastInsertRowid}`).json(select.get(result.lastInsertRowid));
+    const result = db.prepare(`
+      INSERT INTO locations (name, parent_id, user_id)
+      VALUES (?, ?, ?)
+    `).run(name.trim(), parentId, req.user.id);
+
+    res.status(201)
+      .location(`/api/locations/${result.lastInsertRowid}`)
+      .json(select.get(result.lastInsertRowid, req.user.id));
   });
 
   router.patch('/:id', (req, res) => {
@@ -39,7 +59,7 @@ function createLocationRouter(db) {
       return res.status(400).json({ error: 'Invalid location ID' });
     }
 
-    const location = select.get(id);
+    const location = select.get(id, req.user.id);
 
     if (!location) {
       return res.status(404).json({ error: 'Location not found' });
@@ -90,7 +110,7 @@ function createLocationRouter(db) {
         });
       }
 
-      if (parentId !== null && !select.get(parentId)) {
+      if (parentId !== null && !select.get(parentId, req.user.id)) {
         return res.status(404).json({
           error: 'Parent location not found'
         });
@@ -108,17 +128,17 @@ function createLocationRouter(db) {
         }
 
         visited.add(current);
-        current = select.get(current)?.parentId ?? null;
+        current = select.get(current, req.user.id)?.parentId ?? null;
       }
     }
 
     db.prepare(`
       UPDATE locations
       SET name = ?, parent_id = ?
-      WHERE id = ?
-    `).run(name, parentId, id);
+      WHERE id = ? AND user_id = ?
+    `).run(name, parentId, id, req.user.id);
 
-    res.json(select.get(id));
+    res.json(select.get(id, req.user.id));
   });
 
   router.delete('/:id', (req, res) => {
@@ -130,7 +150,7 @@ function createLocationRouter(db) {
       });
     }
 
-    const location = select.get(id);
+    const location = select.get(id, req.user.id);
 
     if (!location) {
       return res.status(404).json({
@@ -139,12 +159,12 @@ function createLocationRouter(db) {
     }
 
     try {
-      db.prepare(
-        'DELETE FROM locations WHERE id = ?'
-      ).run(id);
+      db.prepare(`
+        DELETE FROM locations
+        WHERE id = ? AND user_id = ?
+      `).run(id, req.user.id);
 
       res.status(204).end();
-
     } catch (error) {
       if (
         error.code === 'SQLITE_CONSTRAINT_FOREIGNKEY' ||

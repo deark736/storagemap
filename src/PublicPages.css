@@ -38,7 +38,7 @@
   color: var(--public-white);
 }
 
-.public-button-primary:hover {
+.public-button-primary:not(:disabled):hover {
   background-color: var(--public-primary-hover);
 }
 
@@ -48,7 +48,7 @@
   border-color: var(--public-primary);
 }
 
-.public-button-secondary:hover {
+.public-button-secondary:not(:disabled):hover {
   background-color: var(--public-accent);
 }
 
@@ -58,6 +58,14 @@
 .public-menu-toggle:focus-visible {
   outline: 3px solid var(--public-primary);
   outline-offset: 4px;
+}
+
+.public-button:disabled,
+.public-brand:disabled,
+.public-nav-link:disabled,
+.public-menu-toggle:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 /* ========================================
@@ -120,7 +128,7 @@
   cursor: pointer;
 }
 
-.public-nav-link:hover,
+.public-nav-link:not(:disabled):hover,
 .public-nav-link.is-active {
   color: var(--public-primary);
 }
@@ -130,8 +138,12 @@
 }
 
 .public-user-greeting {
+  min-width: 0;
+  max-width: 160px;
   color: var(--public-text);
   font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .public-menu-toggle {
@@ -469,6 +481,10 @@
     background-color: var(--public-accent);
     border-radius: 6px;
     box-shadow: none;
+  }
+
+  .public-user-greeting {
+    max-width: none;
   }
 
   .home-hero {

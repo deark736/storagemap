@@ -1,4 +1,3 @@
-
 const { randomBytes, createHash } = require('node:crypto');
 
 const SESSION_COOKIE = 'storagemap_session';
