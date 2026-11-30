@@ -82,13 +82,13 @@ test('creates nested locations and moves a location with its descendants and ite
     return { id, ...updates };
   });
 
-  itemsApi.createItem.mockImplementation(async (name, locationId) => {
+  itemsApi.createItem.mockImplementation(async (name, locationId, options = {}) => {
     const item = {
       id: String(nextItemId++),
       name,
       locationId,
-      description: null,
-      quantity: 1,
+      description: options.description ?? null,
+      quantity: options.quantity ?? 1,
       categoryId: null
     };
     const location = findNode(inventory, locationId);
@@ -179,7 +179,7 @@ test('creates nested locations and moves a location with its descendants and ite
   fireEvent.click(screen.getAllByRole('button', { name: 'Drawer 1' })[0]);
   await refreshLocations();
 
-  expect(screen.getByText('Watch')).toBeInTheDocument();
+  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: 'Drawer 1' })).toHaveLength(2);
 
   const room = inventory.find(location => location.name === 'Room 1');
@@ -198,16 +198,21 @@ test('creates nested locations and moves a location with its descendants and ite
   });
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Room 1' })[0]);
-  expect(screen.getByText('Watch')).toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[1]);
+  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.change(screen.getByDisplayValue('Watch'), { target: { value: 'Wristwatch' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.getByText('Wristwatch')).toBeInTheDocument());
-  expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, { name: 'Wristwatch' });
+  await waitFor(() => expect(screen.getByText('Wristwatch (×1)')).toBeInTheDocument());
+  expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, { name: 'Wristwatch', quantity: 1, description: null });
+
+  const confirmItemDeletion = jest.spyOn(window, 'confirm').mockReturnValue(true);
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+  expect(confirmItemDeletion).toHaveBeenCalledWith('Delete "Wristwatch"?');
   await waitFor(() => expect(itemsApi.deleteItem).toHaveBeenCalledWith(1000));
-  expect(screen.queryByText('Wristwatch')).not.toBeInTheDocument();
+  expect(screen.queryByText('Wristwatch (×1)')).not.toBeInTheDocument();
+
+  confirmItemDeletion.mockRestore();
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Room 1' })[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Move location' }));
@@ -249,27 +254,959 @@ test('displays all items alphabetically and opens an item location when selected
   const itemsList = screen.getByRole('region', { name: 'All items' });
   const listedItems = Array.from(itemsList.querySelectorAll('ol > li'));
   expect(listedItems.map(item => item.querySelector('button').textContent))
-    .toEqual(['book', 'Hammer', 'Watch']);
+    .toEqual(['book (×1)', 'Hammer (×1)', 'Watch (×1)']);
   expect(listedItems[2]).toHaveTextContent('Room 1 > Shelf 1');
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: 'room' }
   });
-  expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'book' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Hammer' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Watch (×1)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'book (×1)' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hammer (×1)' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: 'garage' }
   });
-  const filteredItems = screen.getAllByRole('button', { name: 'Hammer' });
+  const filteredItems = screen.getAllByRole('button', { name: 'Hammer (×1)' });
   expect(filteredItems).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Watch (×1)' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: '' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Watch (×1)' }));
   expect(screen.getByRole('heading', { name: 'Shelf 1' })).toBeInTheDocument();
-  expect(screen.getByText('Watch')).toBeInTheDocument();
+  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+});
+
+test('displays full storage paths in the item move destination dropdown', () => {
+  const inventory = [
+    {
+      id: 'room',
+      name: 'Room',
+      items: [{ id: 'watch', name: 'Watch' }],
+      children: [
+        {
+          id: 'room-drawer',
+          name: 'Drawer'
+        }
+      ]
+    },
+    {
+      id: 'garage',
+      name: 'Garage',
+      children: [
+        {
+          id: 'cabinet',
+          name: 'Cabinet',
+          children: [
+            {
+              id: 'garage-drawer',
+              name: 'Drawer'
+            }
+          ]
+        }
+      ]
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move', exact: true }));
+
+  const dropdown = screen.getByLabelText('Move Watch to location');
+  const options = Array.from(dropdown.options);
+
+  expect(options.map(option => option.textContent)).toEqual([
+    'Select location...',
+    'Room > Drawer',
+    'Garage',
+    'Garage > Cabinet',
+    'Garage > Cabinet > Drawer'
+  ]);
+
+  expect(options.map(option => option.value)).toEqual([
+    '',
+    'room-drawer',
+    'garage',
+    'cabinet',
+    'garage-drawer'
+  ]);
+});
+
+test('does not delete an item when deletion is cancelled', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [{ id: '1000', name: 'Watch' }],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn();
+  const confirmItemDeletion = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+  itemsApi.deleteItem.mockClear();
+
+  try {
+    render(
+      <InventoryView
+        inventory={inventory}
+        refreshLocations={refreshLocations}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+
+    expect(confirmItemDeletion).toHaveBeenCalledWith('Delete "Watch"?');
+    expect(itemsApi.deleteItem).not.toHaveBeenCalled();
+    expect(refreshLocations).not.toHaveBeenCalled();
+    expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  } finally {
+    confirmItemDeletion.mockRestore();
+  }
+});
+
+test('creates an item with the specified quantity and resets the quantity after saving', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+  itemsApi.createItem.mockReset();
+  itemsApi.createItem.mockResolvedValue({ id: 1000 });
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Quantity')).toHaveValue(1);
+
+  fireEvent.change(screen.getByPlaceholderText('Item name'), {
+    target: { value: 'Batteries' }
+  });
+
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '5' }
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(itemsApi.createItem).toHaveBeenCalledWith('Batteries', 1, {
+      quantity: 5,
+      description: null
+    });
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+  });
+
+  expect(refreshLocations).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Quantity')).toHaveValue(1);
+  expect(screen.getByPlaceholderText('Item name')).toHaveValue('');
+});
+
+test.each(['0', '-1', '1.5', '', '9007199254740992'])(
+  'rejects invalid item quantity "%s"',
+  quantity => {
+    const inventory = [
+      {
+        id: '1',
+        name: 'Room',
+        items: [],
+        children: []
+      }
+    ];
+
+    const refreshLocations = jest.fn();
+
+    itemsApi.createItem.mockClear();
+
+    render(
+      <InventoryView
+        inventory={inventory}
+        refreshLocations={refreshLocations}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+    fireEvent.change(screen.getByPlaceholderText('Item name'), {
+      target: { value: 'Batteries' }
+    });
+
+    fireEvent.change(screen.getByLabelText('Quantity'), {
+      target: { value: quantity }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByText('Quantity must be a positive integer')).toBeInTheDocument();
+    expect(itemsApi.createItem).not.toHaveBeenCalled();
+    expect(refreshLocations).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Quantity')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Item name')).toHaveValue('Batteries');
+  }
+);
+
+test('resets item creation fields and errors when creation is cancelled', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn();
+
+  itemsApi.createItem.mockClear();
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  fireEvent.change(screen.getByPlaceholderText('Item name'), {
+    target: { value: 'Batteries' }
+  });
+
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '0' }
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(screen.getByText('Quantity must be a positive integer')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+  expect(screen.queryByPlaceholderText('Item name')).not.toBeInTheDocument();
+  expect(screen.queryByText('Quantity must be a positive integer')).not.toBeInTheDocument();
+  expect(itemsApi.createItem).not.toHaveBeenCalled();
+  expect(refreshLocations).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Quantity')).toHaveValue(1);
+  expect(screen.getByPlaceholderText('Item name')).toHaveValue('');
+});
+
+test('edits an item quantity and closes the editing form after saving', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 3
+        }
+      ],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+  itemsApi.updateItem.mockReset();
+  itemsApi.updateItem.mockResolvedValue({ id: 1000 });
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(screen.getByLabelText('Item name')).toHaveValue('Batteries');
+  expect(screen.getByLabelText('Quantity')).toHaveValue(3);
+
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '8' }
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, {
+      name: 'Batteries',
+      quantity: 8,
+      description: null
+    });
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+  });
+
+  expect(itemsApi.updateItem).toHaveBeenCalledTimes(1);
+  expect(refreshLocations).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Batteries (×3)')).toBeInTheDocument();
+});
+
+test.each(['0', '-1', '1.5', '', '9007199254740992'])(
+  'rejects invalid edited item quantity "%s"',
+  quantity => {
+    const inventory = [
+      {
+        id: '1',
+        name: 'Room',
+        items: [
+          {
+            id: '1000',
+            name: 'Batteries',
+            quantity: 3
+          }
+        ],
+        children: []
+      }
+    ];
+
+    const refreshLocations = jest.fn();
+
+    itemsApi.updateItem.mockClear();
+
+    render(
+      <InventoryView
+        inventory={inventory}
+        refreshLocations={refreshLocations}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    fireEvent.change(screen.getByLabelText('Quantity'), {
+      target: { value: quantity }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByText('Quantity must be a positive integer')).toBeInTheDocument();
+    expect(itemsApi.updateItem).not.toHaveBeenCalled();
+    expect(refreshLocations).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Quantity')).toBeInTheDocument();
+    expect(screen.getByLabelText('Item name')).toHaveValue('Batteries');
+  }
+);
+
+test('discards unsaved item changes and clears errors when editing is cancelled', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 3
+        }
+      ],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn();
+
+  itemsApi.updateItem.mockClear();
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  fireEvent.change(screen.getByLabelText('Item name'), {
+    target: { value: 'Rechargeable Batteries' }
+  });
+
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '0' }
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(screen.getByText('Quantity must be a positive integer')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByLabelText('Item name')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+  expect(screen.queryByText('Quantity must be a positive integer')).not.toBeInTheDocument();
+  expect(screen.getByText('Batteries (×3)')).toBeInTheDocument();
+  expect(itemsApi.updateItem).not.toHaveBeenCalled();
+  expect(refreshLocations).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(screen.getByLabelText('Item name')).toHaveValue('Batteries');
+  expect(screen.getByLabelText('Quantity')).toHaveValue(3);
+});
+
+test('displays item quantities in the selected location', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        { id: '1000', name: 'Hammer', quantity: 1 },
+        { id: '1001', name: 'Batteries', quantity: 5 }
+      ],
+      children: []
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+
+  expect(screen.getByText('Hammer (×1)')).toBeInTheDocument();
+  expect(screen.getByText('Batteries (×5)')).toBeInTheDocument();
+});
+
+test('displays item quantities in the all-items view', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        { id: '1000', name: 'Hammer', quantity: 1 },
+        { id: '1001', name: 'Batteries', quantity: 5 }
+      ],
+      children: []
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
+
+  expect(screen.getByRole('button', { name: 'Hammer (×1)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Batteries (×5)' })).toBeInTheDocument();
+});
+
+test('creates an item with a trimmed multiline description and resets the description after saving', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+  itemsApi.createItem.mockReset();
+  itemsApi.createItem.mockResolvedValue({ id: 1000 });
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('');
+
+  fireEvent.change(screen.getByPlaceholderText('Item name'), {
+    target: { value: 'Batteries' }
+  });
+  fireEvent.change(screen.getByLabelText('Description (optional)'), {
+    target: { value: '  Rechargeable AA batteries\nStored in a plastic case  ' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(itemsApi.createItem).toHaveBeenCalledWith('Batteries', 1, {
+      quantity: 1,
+      description: 'Rechargeable AA batteries\nStored in a plastic case'
+    });
+    expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+  });
+
+  expect(itemsApi.createItem).toHaveBeenCalledTimes(1);
+  expect(refreshLocations).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('');
+});
+
+test.each(['', '   ', ' \n\t '])(
+  'creates an item with a null description when the description is "%s"',
+  async description => {
+    const inventory = [
+      {
+        id: '1',
+        name: 'Room',
+        items: [],
+        children: []
+      }
+    ];
+
+    const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+    itemsApi.createItem.mockReset();
+    itemsApi.createItem.mockResolvedValue({ id: 1000 });
+
+    render(
+      <InventoryView
+        inventory={inventory}
+        refreshLocations={refreshLocations}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.change(screen.getByPlaceholderText('Item name'), {
+      target: { value: 'Batteries' }
+    });
+    fireEvent.change(screen.getByLabelText('Description (optional)'), {
+      target: { value: description }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(itemsApi.createItem).toHaveBeenCalledWith('Batteries', 1, {
+        quantity: 1,
+        description: null
+      });
+      expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+    });
+
+    expect(itemsApi.createItem).toHaveBeenCalledTimes(1);
+    expect(refreshLocations).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('discards an unsaved description when item creation is cancelled', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn();
+
+  itemsApi.createItem.mockClear();
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  fireEvent.change(screen.getByPlaceholderText('Item name'), {
+    target: { value: 'Batteries' }
+  });
+  fireEvent.change(screen.getByLabelText('Description (optional)'), {
+    target: { value: 'Unsaved description' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+  expect(itemsApi.createItem).not.toHaveBeenCalled();
+  expect(refreshLocations).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('');
+  expect(screen.getByPlaceholderText('Item name')).toHaveValue('');
+  expect(screen.getByLabelText('Quantity')).toHaveValue(1);
+});
+
+test('prefills and updates an existing item description', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 3,
+          description: 'Original description'
+        }
+      ],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+  itemsApi.updateItem.mockReset();
+  itemsApi.updateItem.mockResolvedValue({ id: 1000 });
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(screen.getByLabelText('Item name')).toHaveValue('Batteries');
+  expect(screen.getByLabelText('Quantity')).toHaveValue(3);
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('Original description');
+
+  fireEvent.change(screen.getByLabelText('Description (optional)'), {
+    target: { value: '  Rechargeable AA batteries\nStored in a plastic case  ' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, {
+      name: 'Batteries',
+      quantity: 3,
+      description: 'Rechargeable AA batteries\nStored in a plastic case'
+    });
+    expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+  });
+
+  expect(itemsApi.updateItem).toHaveBeenCalledTimes(1);
+  expect(refreshLocations).toHaveBeenCalledTimes(1);
+});
+
+test('adds a description to an item that has no existing description', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 3,
+          description: null
+        }
+      ],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+  itemsApi.updateItem.mockReset();
+  itemsApi.updateItem.mockResolvedValue({ id: 1000 });
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('');
+
+  fireEvent.change(screen.getByLabelText('Description (optional)'), {
+    target: { value: 'Rechargeable batteries' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, {
+      name: 'Batteries',
+      quantity: 3,
+      description: 'Rechargeable batteries'
+    });
+    expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+  });
+
+  expect(itemsApi.updateItem).toHaveBeenCalledTimes(1);
+  expect(refreshLocations).toHaveBeenCalledTimes(1);
+});
+
+test.each(['', '   ', ' \n\t '])(
+  'removes an existing item description when the edited description is "%s"',
+  async description => {
+    const inventory = [
+      {
+        id: '1',
+        name: 'Room',
+        items: [
+          {
+            id: '1000',
+            name: 'Batteries',
+            quantity: 3,
+            description: 'Original description'
+          }
+        ],
+        children: []
+      }
+    ];
+
+    const refreshLocations = jest.fn().mockResolvedValue(undefined);
+
+    itemsApi.updateItem.mockReset();
+    itemsApi.updateItem.mockResolvedValue({ id: 1000 });
+
+    render(
+      <InventoryView
+        inventory={inventory}
+        refreshLocations={refreshLocations}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Description (optional)'), {
+      target: { value: description }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, {
+        name: 'Batteries',
+        quantity: 3,
+        description: null
+      });
+      expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+    });
+
+    expect(itemsApi.updateItem).toHaveBeenCalledTimes(1);
+    expect(refreshLocations).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('discards unsaved description changes when item editing is cancelled', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 3,
+          description: 'Original description'
+        }
+      ],
+      children: []
+    }
+  ];
+
+  const refreshLocations = jest.fn();
+
+  itemsApi.updateItem.mockClear();
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={refreshLocations}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Description (optional)'), {
+    target: { value: 'Unsaved description' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByLabelText('Description (optional)')).not.toBeInTheDocument();
+  expect(itemsApi.updateItem).not.toHaveBeenCalled();
+  expect(refreshLocations).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(screen.getByLabelText('Description (optional)')).toHaveValue('Original description');
+  expect(screen.getByLabelText('Item name')).toHaveValue('Batteries');
+  expect(screen.getByLabelText('Quantity')).toHaveValue(3);
+});
+
+test('displays non-empty item descriptions in the selected location', () => {
+  const description = 'Rechargeable batteries\nStored in a plastic case';
+
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 5,
+          description
+        },
+        {
+          id: '1001',
+          name: 'Hammer',
+          quantity: 1,
+          description: null
+        },
+        {
+          id: '1002',
+          name: 'Screwdriver',
+          quantity: 1,
+          description: ''
+        },
+        {
+          id: '1003',
+          name: 'Flashlight',
+          quantity: 2,
+          description: '   '
+        }
+      ],
+      children: []
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Room' }));
+
+  const descriptionElement = screen.getByText(description, {
+    normalizer: text => text
+  });
+
+  expect(descriptionElement).toBeInTheDocument();
+  expect(descriptionElement.textContent).toBe(description);
+  expect(descriptionElement).toHaveStyle({
+    display: 'block',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere'
+  });
+
+  expect(screen.getByText('Batteries (×5)')).toBeInTheDocument();
+  expect(screen.getByText('Hammer (×1)')).toBeInTheDocument();
+  expect(screen.getByText('Screwdriver (×1)')).toBeInTheDocument();
+  expect(screen.getByText('Flashlight (×2)')).toBeInTheDocument();
+
+  const descriptionElements = document.querySelectorAll('span[style*="pre-wrap"]');
+
+  expect(descriptionElements).toHaveLength(1);
+});
+
+test('displays non-empty item descriptions in the all-items view', () => {
+  const description = 'Rechargeable batteries\nStored in a plastic case';
+
+  const inventory = [
+    {
+      id: '1',
+      name: 'Room',
+      items: [
+        {
+          id: '1000',
+          name: 'Batteries',
+          quantity: 5,
+          description
+        },
+        {
+          id: '1001',
+          name: 'Hammer',
+          quantity: 1,
+          description: null
+        },
+        {
+          id: '1002',
+          name: 'Screwdriver',
+          quantity: 1,
+          description: ''
+        },
+        {
+          id: '1003',
+          name: 'Flashlight',
+          quantity: 2,
+          description: '   '
+        }
+      ],
+      children: []
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
+
+  const descriptionElement = screen.getByText(description, {
+    normalizer: text => text
+  });
+
+  expect(descriptionElement).toBeInTheDocument();
+  expect(descriptionElement.textContent).toBe(description);
+  expect(descriptionElement).toHaveStyle({
+    display: 'block',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere'
+  });
+
+  expect(screen.getByRole('button', { name: 'Batteries (×5)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hammer (×1)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Screwdriver (×1)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Flashlight (×2)' })).toBeInTheDocument();
+
+  const descriptionElements = document.querySelectorAll('span[style*="pre-wrap"]');
+
+  expect(descriptionElements).toHaveLength(1);
 });

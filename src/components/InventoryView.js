@@ -35,11 +35,15 @@ function findLocationPath(locations, locationId, path = []) {
   return null;
 }
 
-function flattenLocations(locations, depth = 0) {
-  return locations.flatMap(location => [
-    { location, depth },
-    ...flattenLocations(location.children || [], depth + 1)
-  ]);
+function flattenLocations(locations, depth = 0, path = []) {
+  return locations.flatMap(location => {
+    const currentPath = [...path, location];
+
+    return [
+      { location, depth, path: currentPath },
+      ...flattenLocations(location.children || [], depth + 1, currentPath)
+    ];
+  });
 }
 
 function flattenItems(locations, path = []) {
@@ -67,8 +71,12 @@ function InventoryView({ inventory, refreshLocations }) {
   const [newLocationName, setNewLocationName] = useState('');
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState('');
+  const [newItemQuantity, setNewItemQuantity] = useState('1');
+  const [newItemDescription, setNewItemDescription] = useState('');
   const [editingItemId, setEditingItemId] = useState(null);
   const [editedItemName, setEditedItemName] = useState('');
+  const [editedItemQuantity, setEditedItemQuantity] = useState('1');
+  const [editedItemDescription, setEditedItemDescription] = useState('');
   const [movingItemId, setMovingItemId] = useState(null);
   const [movingLocation, setMovingLocation] = useState(false);
   const [targetLocationId, setTargetLocationId] = useState('');
@@ -151,14 +159,25 @@ function InventoryView({ inventory, refreshLocations }) {
       setActionError(e.message);
     }
   }
+
   async function addItem() {
     const name = newItemName.trim();
+    const quantity = Number(newItemQuantity);
+    const description = newItemDescription.trim() || null;
+
     if (!name || selectedLocationId === null) return;
 
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      setActionError('Quantity must be a positive integer');
+      return;
+    }
+
     try {
-      await itemsApi.createItem(name, Number(selectedLocationId));
+      await itemsApi.createItem(name, Number(selectedLocationId), { quantity, description });
       await refreshLocations();
       setNewItemName('');
+      setNewItemQuantity('1');
+      setNewItemDescription('');
       setIsAddingItem(false);
       setActionError('');
     } catch (e) {
@@ -166,22 +185,36 @@ function InventoryView({ inventory, refreshLocations }) {
     }
   }
 
-  async function saveItemName(itemId) {
+  async function saveItemDetails(itemId) {
     const name = editedItemName.trim();
+    const quantity = Number(editedItemQuantity);
+    const description = editedItemDescription.trim() || null;
+
     if (!name) return;
+
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      setActionError('Quantity must be a positive integer');
+      return;
+    }
+
     try {
-      await itemsApi.updateItem(Number(itemId), { name });
+      await itemsApi.updateItem(Number(itemId), { name, quantity, description });
       await refreshLocations();
       setEditingItemId(null);
+      setEditedItemName('');
+      setEditedItemQuantity('1');
+      setEditedItemDescription('');
       setActionError('');
     } catch (e) {
       setActionError(e.message);
     }
   }
 
-  async function handleDeleteItem(itemId) {
+  async function handleDeleteItem(item) {
+    if (!window.confirm(`Delete "${item.name}"?`)) return;
+
     try {
-      await itemsApi.deleteItem(Number(itemId));
+      await itemsApi.deleteItem(Number(item.id));
       await refreshLocations();
       setActionError('');
     } catch (e) {
@@ -314,8 +347,13 @@ function InventoryView({ inventory, refreshLocations }) {
                         }}
                         style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }}
                       >
-                        {item.name}
+                        {item.name} (×{item.quantity ?? 1})
                       </button>
+                      {item.description?.trim() && (
+                        <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                          {item.description}
+                        </span>
+                      )}
                       <span style={{ display: 'block', color: '#666', fontSize: '12px' }}>
                         {path.map(part => part.name).join(' > ')}
                       </span>
@@ -425,8 +463,37 @@ function InventoryView({ inventory, refreshLocations }) {
                     placeholder="Item name"
                     style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
                   />
+                  <label htmlFor="new-item-quantity">Quantity</label>
+                  <input
+                    id="new-item-quantity"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={newItemQuantity}
+                    onChange={event => setNewItemQuantity(event.target.value)}
+                    style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
+                  />
+                  <label htmlFor="new-item-description">Description (optional)</label>
+                  <textarea
+                    id="new-item-description"
+                    rows={3}
+                    value={newItemDescription}
+                    onChange={event => setNewItemDescription(event.target.value)}
+                    style={{ width: '100%', marginBottom: '5px', padding: '4px', resize: 'vertical', boxSizing: 'border-box' }}
+                  />
                   <button type="button" onClick={addItem} style={{ marginRight: '5px' }}>Save</button>
-                  <button type="button" onClick={() => { setIsAddingItem(false); setNewItemName(''); }}>Cancel</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddingItem(false);
+                      setNewItemName('');
+                      setNewItemQuantity('1');
+                      setNewItemDescription('');
+                      setActionError('');
+                    }}
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
 
@@ -459,20 +526,56 @@ function InventoryView({ inventory, refreshLocations }) {
                           <>
                             <input
                               type="text"
+                              aria-label="Item name"
                               value={editedItemName}
                               onChange={event => setEditedItemName(event.target.value)}
                               style={{ padding: '2px', marginRight: '5px' }}
                             />
-                            <button type="button" onClick={() => saveItemName(item.id)} style={{ marginRight: '3px', fontSize: '10px' }}>Save</button>
-                            <button type="button" onClick={() => setEditingItemId(null)} style={{ fontSize: '10px' }}>Cancel</button>
+                            <label htmlFor={`edit-item-quantity-${item.id}`}>Quantity</label>
+                            <input
+                              id={`edit-item-quantity-${item.id}`}
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={editedItemQuantity}
+                              onChange={event => setEditedItemQuantity(event.target.value)}
+                              style={{ width: '70px', padding: '2px', marginRight: '5px' }}
+                            />
+                            <label htmlFor={`edit-item-description-${item.id}`}>Description (optional)</label>
+                            <textarea
+                              id={`edit-item-description-${item.id}`}
+                              rows={3}
+                              value={editedItemDescription}
+                              onChange={event => setEditedItemDescription(event.target.value)}
+                              style={{ display: 'block', width: '100%', marginBottom: '5px', padding: '4px', resize: 'vertical', boxSizing: 'border-box' }}
+                            />
+                            <button type="button" onClick={() => saveItemDetails(item.id)} style={{ marginRight: '3px', fontSize: '10px' }}>Save</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingItemId(null);
+                                setEditedItemName('');
+                                setEditedItemQuantity('1');
+                                setEditedItemDescription('');
+                                setActionError('');
+                              }}
+                              style={{ fontSize: '10px' }}
+                            >
+                              Cancel
+                            </button>
                           </>
                         ) : (
                           <>
-                            {item.name}
+                            {item.name} (×{item.quantity ?? 1})
                             <button type="button" style={{ marginLeft: '10px', fontSize: '10px' }} onClick={() => {
                               setEditingItemId(item.id);
                               setEditedItemName(item.name);
-                            }}>Rename</button>
+                              setEditedItemQuantity(String(item.quantity ?? 1));
+                              setEditedItemDescription(item.description ?? '');
+                              setMovingItemId(null);
+                              setTargetLocationId('');
+                              setActionError('');
+                            }}>Edit</button>
                             {movingItemId === item.id ? (
                               <span style={{ marginLeft: '10px' }}>
                                 <select
@@ -484,8 +587,10 @@ function InventoryView({ inventory, refreshLocations }) {
                                   <option value="">Select location...</option>
                                   {locations
                                     .filter(({ location }) => location.id !== selectedLocation.id)
-                                    .map(({ location }) => (
-                                      <option key={location.id} value={location.id}>{location.name}</option>
+                                    .map(({ location, path }) => (
+                                      <option key={location.id} value={location.id}>
+                                        {path.map(entry => entry.name).join(' > ')}
+                                      </option>
                                     ))}
                                 </select>
                                 <button type="button" onClick={() => moveItem(item)} style={{ marginRight: '3px', fontSize: '10px' }}>Confirm</button>
@@ -501,10 +606,15 @@ function InventoryView({ inventory, refreshLocations }) {
                             <button
                               type="button"
                               style={{ marginLeft: '5px', fontSize: '10px', background: '#ffcccc' }}
-                              onClick={() => handleDeleteItem(item.id)}
+                              onClick={() => handleDeleteItem(item)}
                             >
                               Delete
                             </button>
+                            {item.description?.trim() && (
+                              <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                                {item.description}
+                              </span>
+                            )}
                           </>
                         )}
                       </li>
