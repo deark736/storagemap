@@ -67,7 +67,12 @@ function SearchResultsList({ items, inventory, loading, error, onSelectResult })
               cursor: 'pointer'
             }}
           >
-            <strong>{item.name}</strong>
+            <strong>{item.name} (×{item.quantity ?? 1})</strong>
+            {item.description?.trim() && (
+              <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {item.description}
+              </span>
+            )}
             <span style={{ display: 'block', color: '#666', fontSize: '12px' }}>
               {pathNames}
             </span>
