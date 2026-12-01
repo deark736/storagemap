@@ -3,6 +3,7 @@ import * as itemsApi from '../api/items';
 import React, { useState } from 'react';
 import ItemSearchBar from './ItemSearchBar';
 import LocationFilter from './LocationFilter';
+import '../../src/InventoryView.css';
 
 function findLocation(locations, locationId) {
   for (const location of locations) {
