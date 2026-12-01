@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { searchItems } from '../api/items';
 import ItemSearchBar from './ItemSearchBar';
 
@@ -25,7 +25,7 @@ test('refreshes search results when inventory changes', async () => {
     target: { value: 'name' }
   });
 
-  expect(await screen.findByText('Old name (×1)')).toBeInTheDocument();
+  expect(await screen.findByText('Old name')).toBeInTheDocument();
   expect(searchItems).toHaveBeenCalledTimes(1);
 
   rerender(
@@ -40,9 +40,9 @@ test('refreshes search results when inventory changes', async () => {
 
   await waitFor(() => {
     expect(searchItems).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('New name (×1)')).toBeInTheDocument();
+    expect(screen.getByText('New name')).toBeInTheDocument();
   });
-  expect(screen.queryByText('Old name (×1)')).not.toBeInTheDocument();
+  expect(screen.queryByText('Old name')).not.toBeInTheDocument();
 });
 
 test('displays item quantities in search results', async () => {
@@ -75,8 +75,11 @@ test('displays item quantities in search results', async () => {
     target: { value: 'Batteries' }
   });
 
-  expect(await screen.findByText('AA Batteries (×1)')).toBeInTheDocument();
-  expect(screen.getByText('AAA Batteries (×5)')).toBeInTheDocument();
+  const aaResult = (await screen.findByText('AA Batteries')).closest('button');
+  const aaaResult = screen.getByText('AAA Batteries').closest('button');
+
+  expect(within(aaResult).getByText('×1')).toBeInTheDocument();
+  expect(within(aaaResult).getByText('×5')).toBeInTheDocument();
 });
 
 test('displays non-empty item descriptions in search results', async () => {
@@ -142,18 +145,24 @@ test('displays non-empty item descriptions in search results', async () => {
 
   expect(descriptionElement).toBeInTheDocument();
   expect(descriptionElement.textContent).toBe(description);
-  expect(descriptionElement).toHaveStyle({
-    display: 'block',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere'
-  });
+  expect(descriptionElement).toHaveClass('inventory-item-description');
 
-  expect(screen.getByText('AA Batteries (×5)')).toBeInTheDocument();
-  expect(screen.getByText('AAA Batteries (×1)')).toBeInTheDocument();
-  expect(screen.getByText('C Batteries (×1)')).toBeInTheDocument();
-  expect(screen.getByText('D Batteries (×2)')).toBeInTheDocument();
+  const aaResult = screen.getByText('AA Batteries').closest('button');
+  const aaaResult = screen.getByText('AAA Batteries').closest('button');
+  const cResult = screen.getByText('C Batteries').closest('button');
+  const dResult = screen.getByText('D Batteries').closest('button');
 
-  const descriptionElements = document.querySelectorAll('span[style*="pre-wrap"]');
+  expect(within(aaResult).getByText('×5')).toBeInTheDocument();
+  expect(within(aaaResult).getByText('×1')).toBeInTheDocument();
+  expect(within(cResult).getByText('×1')).toBeInTheDocument();
+  expect(within(dResult).getByText('×2')).toBeInTheDocument();
+
+  expect(aaResult).toContainElement(descriptionElement);
+  expect(aaaResult.querySelector('.inventory-item-description')).toBeNull();
+  expect(cResult.querySelector('.inventory-item-description')).toBeNull();
+  expect(dResult.querySelector('.inventory-item-description')).toBeNull();
+
+  const descriptionElements = document.querySelectorAll('.inventory-item-description');
 
   expect(descriptionElements).toHaveLength(1);
 });

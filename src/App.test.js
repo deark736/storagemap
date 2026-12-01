@@ -39,6 +39,13 @@ function mockInventoryRequests() {
   ]);
 }
 
+function expectItemQuantity(name, quantity) {
+  const itemCard = screen.getByText(name).closest('.inventory-item-card');
+
+  expect(itemCard).toBeInTheDocument();
+  expect(within(itemCard).getByText(`×${quantity}`)).toBeInTheDocument();
+}
+
 async function renderApp() {
   render(<App />);
 
@@ -158,7 +165,7 @@ test('loads locations and items when opening the inventory', async () => {
 
   fireEvent.click(roomButton);
 
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
   expect(screen.getByText('Hello, alice')).toBeInTheDocument();
 
   expect(authApi.login).toHaveBeenCalledWith(
@@ -965,7 +972,7 @@ test('discards a pending inventory response after logout', async () => {
   ).not.toBeInTheDocument();
 
   expect(
-    screen.queryByText('Private Watch (×1)')
+    screen.queryByText('Private Watch')
   ).not.toBeInTheDocument();
 
   expect(
@@ -1044,7 +1051,7 @@ test('prevents a previous user inventory response from overwriting the current i
   fireEvent.click(bobRoom);
 
   expect(screen.getByText('Hello, bob')).toBeInTheDocument();
-  expect(screen.getByText('Bob Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Bob Watch', 1);
 
   await act(async () => {
     pendingLocations.resolve([
@@ -1063,14 +1070,14 @@ test('prevents a previous user inventory response from overwriting the current i
     })
   ).toBeInTheDocument();
 
-  expect(screen.getByText('Bob Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Bob Watch', 1);
 
   expect(
     screen.queryByRole('button', { name: 'Alice Room' })
   ).not.toBeInTheDocument();
 
   expect(
-    screen.queryByText('Alice Watch (×1)')
+    screen.queryByText('Alice Watch')
   ).not.toBeInTheDocument();
 
   expect(screen.getByText('Hello, bob')).toBeInTheDocument();
@@ -1110,7 +1117,7 @@ test('ignores an outdated inventory error after a newer request succeeds', async
 
   fireEvent.click(roomButton);
 
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
 
   await act(async () => {
     pendingLocations.reject(
@@ -1127,7 +1134,7 @@ test('ignores an outdated inventory error after a newer request succeeds', async
     })
   ).toBeInTheDocument();
 
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
   expect(locationsApi.fetchLocations).toHaveBeenCalledTimes(2);
 });
 
@@ -1143,7 +1150,7 @@ test('clears authentication and redirects to login when an inventory request ret
 
   fireEvent.click(roomButton);
 
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
   expect(screen.getByText('Hello, alice')).toBeInTheDocument();
 
   const originalFetch = global.fetch;
@@ -1183,7 +1190,7 @@ test('clears authentication and redirects to login when an inventory request ret
     ).not.toBeInTheDocument();
 
     expect(
-      screen.queryByText('Watch (×1)')
+      screen.queryByText('Watch')
     ).not.toBeInTheDocument();
 
     expect(

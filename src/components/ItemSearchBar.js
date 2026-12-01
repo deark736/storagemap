@@ -42,15 +42,30 @@ function ItemSearchBar({ inventory, locationId = null, onSelectResult }) {
   }, [trimmed, locationId, inventory]);
 
   return (
-    <div style={{ width: '60%', margin: '0 auto', textAlign: 'left' }}>
-      <input
-        type="search"
-        value={query}
-        onChange={event => setQuery(event.target.value)}
-        placeholder="Search for an item..."
-        aria-label="Search for an item"
-        style={{ width: '100%', padding: '8px', boxSizing: 'border-box' }}
-      />
+    <div className="inventory-search">
+      <div className="inventory-search-field">
+        <svg
+          className="inventory-search-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.35-4.35" />
+        </svg>
+        <input
+          type="search"
+          className="inventory-search-input"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Search for an item..."
+          aria-label="Search for an item"
+        />
+      </div>
       {trimmed && (
         <SearchResultsList
           items={results}

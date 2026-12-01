@@ -1,10 +1,19 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import InventoryView from './InventoryView';
 import * as api from '../api/locations';
 import * as itemsApi from '../api/items';
 
 jest.mock('../api/locations');
 jest.mock('../api/items');
+
+function expectItemQuantity(name, quantity) {
+  const itemCard = screen.getByText(name).closest('.inventory-item-card');
+
+  expect(itemCard).toBeInTheDocument();
+  expect(within(itemCard).getByText(`×${quantity}`)).toBeInTheDocument();
+
+  return itemCard;
+}
 
 test('creates nested locations and moves a location with its descendants and items', async () => {
   let inventory = [];
@@ -179,7 +188,7 @@ test('creates nested locations and moves a location with its descendants and ite
   fireEvent.click(screen.getAllByRole('button', { name: 'Drawer 1' })[0]);
   await refreshLocations();
 
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
   expect(screen.getAllByRole('button', { name: 'Drawer 1' })).toHaveLength(2);
 
   const room = inventory.find(location => location.name === 'Room 1');
@@ -198,11 +207,11 @@ test('creates nested locations and moves a location with its descendants and ite
   });
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Room 1' })[0]);
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.change(screen.getByDisplayValue('Watch'), { target: { value: 'Wristwatch' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.getByText('Wristwatch (×1)')).toBeInTheDocument());
+  await waitFor(() => expectItemQuantity('Wristwatch', 1));
   expect(itemsApi.updateItem).toHaveBeenCalledWith(1000, { name: 'Wristwatch', quantity: 1, description: null });
 
   const confirmItemDeletion = jest.spyOn(window, 'confirm').mockReturnValue(true);
@@ -210,7 +219,7 @@ test('creates nested locations and moves a location with its descendants and ite
   fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
   expect(confirmItemDeletion).toHaveBeenCalledWith('Delete "Wristwatch"?');
   await waitFor(() => expect(itemsApi.deleteItem).toHaveBeenCalledWith(1000));
-  expect(screen.queryByText('Wristwatch (×1)')).not.toBeInTheDocument();
+  expect(screen.queryByText('Wristwatch')).not.toBeInTheDocument();
 
   confirmItemDeletion.mockRestore();
 
@@ -254,29 +263,31 @@ test('displays all items alphabetically and opens an item location when selected
   const itemsList = screen.getByRole('region', { name: 'All items' });
   const listedItems = Array.from(itemsList.querySelectorAll('ol > li'));
   expect(listedItems.map(item => item.querySelector('button').textContent))
-    .toEqual(['book (×1)', 'Hammer (×1)', 'Watch (×1)']);
+    .toEqual(['book', 'Hammer', 'Watch']);
+  expect(listedItems.map(item => item.querySelector('.inventory-item-quantity').textContent))
+    .toEqual(['×1', '×1', '×1']);
   expect(listedItems[2]).toHaveTextContent('Room 1 > Shelf 1');
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: 'room' }
   });
-  expect(screen.getByRole('button', { name: 'Watch (×1)' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'book (×1)' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Hammer (×1)' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'book' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hammer' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: 'garage' }
   });
-  const filteredItems = screen.getAllByRole('button', { name: 'Hammer (×1)' });
+  const filteredItems = screen.getAllByRole('button', { name: 'Hammer' });
   expect(filteredItems).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: 'Watch (×1)' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Filter items by location'), {
     target: { value: '' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Watch (×1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
   expect(screen.getByRole('heading', { name: 'Shelf 1' })).toBeInTheDocument();
-  expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+  expectItemQuantity('Watch', 1);
 });
 
 test('displays full storage paths in the item move destination dropdown', () => {
@@ -369,7 +380,7 @@ test('does not delete an item when deletion is cancelled', () => {
     expect(confirmItemDeletion).toHaveBeenCalledWith('Delete "Watch"?');
     expect(itemsApi.deleteItem).not.toHaveBeenCalled();
     expect(refreshLocations).not.toHaveBeenCalled();
-    expect(screen.getByText('Watch (×1)')).toBeInTheDocument();
+    expectItemQuantity('Watch', 1);
   } finally {
     confirmItemDeletion.mockRestore();
   }
@@ -573,7 +584,7 @@ test('edits an item quantity and closes the editing form after saving', async ()
 
   expect(itemsApi.updateItem).toHaveBeenCalledTimes(1);
   expect(refreshLocations).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('Batteries (×3)')).toBeInTheDocument();
+  expectItemQuantity('Batteries', 3);
 });
 
 test.each(['0', '-1', '1.5', '', '9007199254740992'])(
@@ -669,7 +680,7 @@ test('discards unsaved item changes and clears errors when editing is cancelled'
   expect(screen.queryByLabelText('Item name')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
   expect(screen.queryByText('Quantity must be a positive integer')).not.toBeInTheDocument();
-  expect(screen.getByText('Batteries (×3)')).toBeInTheDocument();
+  expectItemQuantity('Batteries', 3);
   expect(itemsApi.updateItem).not.toHaveBeenCalled();
   expect(refreshLocations).not.toHaveBeenCalled();
 
@@ -701,8 +712,8 @@ test('displays item quantities in the selected location', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Room' }));
 
-  expect(screen.getByText('Hammer (×1)')).toBeInTheDocument();
-  expect(screen.getByText('Batteries (×5)')).toBeInTheDocument();
+  expectItemQuantity('Hammer', 1);
+  expectItemQuantity('Batteries', 5);
 });
 
 test('displays item quantities in the all-items view', () => {
@@ -727,8 +738,8 @@ test('displays item quantities in the all-items view', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
 
-  expect(screen.getByRole('button', { name: 'Hammer (×1)' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Batteries (×5)' })).toBeInTheDocument();
+  expectItemQuantity('Hammer', 1);
+  expectItemQuantity('Batteries', 5);
 });
 
 test('creates an item with a trimmed multiline description and resets the description after saving', async () => {
@@ -1127,18 +1138,19 @@ test('displays non-empty item descriptions in the selected location', () => {
 
   expect(descriptionElement).toBeInTheDocument();
   expect(descriptionElement.textContent).toBe(description);
-  expect(descriptionElement).toHaveStyle({
-    display: 'block',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere'
-  });
+  expect(descriptionElement).toHaveClass('inventory-item-description');
 
-  expect(screen.getByText('Batteries (×5)')).toBeInTheDocument();
-  expect(screen.getByText('Hammer (×1)')).toBeInTheDocument();
-  expect(screen.getByText('Screwdriver (×1)')).toBeInTheDocument();
-  expect(screen.getByText('Flashlight (×2)')).toBeInTheDocument();
+  const batteriesCard = expectItemQuantity('Batteries', 5);
+  const hammerCard = expectItemQuantity('Hammer', 1);
+  const screwdriverCard = expectItemQuantity('Screwdriver', 1);
+  const flashlightCard = expectItemQuantity('Flashlight', 2);
 
-  const descriptionElements = document.querySelectorAll('span[style*="pre-wrap"]');
+  expect(batteriesCard).toContainElement(descriptionElement);
+  expect(hammerCard.querySelector('.inventory-item-description')).toBeNull();
+  expect(screwdriverCard.querySelector('.inventory-item-description')).toBeNull();
+  expect(flashlightCard.querySelector('.inventory-item-description')).toBeNull();
+
+  const descriptionElements = document.querySelectorAll('.inventory-item-description');
 
   expect(descriptionElements).toHaveLength(1);
 });
@@ -1195,18 +1207,181 @@ test('displays non-empty item descriptions in the all-items view', () => {
 
   expect(descriptionElement).toBeInTheDocument();
   expect(descriptionElement.textContent).toBe(description);
-  expect(descriptionElement).toHaveStyle({
-    display: 'block',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere'
-  });
+  expect(descriptionElement).toHaveClass('inventory-item-description');
 
-  expect(screen.getByRole('button', { name: 'Batteries (×5)' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Hammer (×1)' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Screwdriver (×1)' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Flashlight (×2)' })).toBeInTheDocument();
+  const batteriesCard = expectItemQuantity('Batteries', 5);
+  const hammerCard = expectItemQuantity('Hammer', 1);
+  const screwdriverCard = expectItemQuantity('Screwdriver', 1);
+  const flashlightCard = expectItemQuantity('Flashlight', 2);
 
-  const descriptionElements = document.querySelectorAll('span[style*="pre-wrap"]');
+  expect(batteriesCard).toContainElement(descriptionElement);
+  expect(hammerCard.querySelector('.inventory-item-description')).toBeNull();
+  expect(screwdriverCard.querySelector('.inventory-item-description')).toBeNull();
+  expect(flashlightCard.querySelector('.inventory-item-description')).toBeNull();
+
+  const descriptionElements = document.querySelectorAll('.inventory-item-description');
 
   expect(descriptionElements).toHaveLength(1);
+});
+
+test('highlights a selected search result and clears the highlight during sidebar navigation', async () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Garage',
+      items: [],
+      children: [
+        {
+          id: '2',
+          name: 'Cabinet',
+          items: [
+            { id: '1000', name: 'Hammer', quantity: 1 },
+            { id: '1001', name: 'Batteries', quantity: 5 }
+          ],
+          children: []
+        }
+      ]
+    }
+  ];
+
+  itemsApi.searchItems.mockReset();
+  itemsApi.searchItems.mockResolvedValue([
+    { id: '1000', name: 'Hammer', quantity: 1, locationId: 2 }
+  ]);
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'Hammer' }
+  });
+
+  const searchResults = await screen.findByRole('list', {
+    name: 'Search results'
+  });
+
+  fireEvent.click(await within(searchResults).findByText('Hammer'));
+
+  expect(screen.getByRole('heading', { name: 'Cabinet' })).toBeInTheDocument();
+
+  const hammerCard = document.querySelector('.inventory-item-card-highlighted');
+
+  expect(hammerCard).toBeInTheDocument();
+  expect(within(hammerCard).getByText('Hammer')).toBeInTheDocument();
+  expect(expectItemQuantity('Batteries', 5)).not.toHaveClass('inventory-item-card-highlighted');
+
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: '' }
+  });
+
+  const sidebar = document.querySelector('.inventory-sidebar');
+
+  expect(sidebar).toBeInTheDocument();
+
+  fireEvent.click(within(sidebar).getByRole('button', { name: 'Garage' }));
+
+  expect(screen.getByRole('heading', { name: 'Garage' })).toBeInTheDocument();
+
+  fireEvent.click(within(sidebar).getByRole('button', { name: 'Cabinet' }));
+
+  expect(screen.getByRole('heading', { name: 'Cabinet' })).toBeInTheDocument();
+
+  expect(expectItemQuantity('Hammer', 1)).not.toHaveClass('inventory-item-card-highlighted');
+  expect(document.querySelector('.inventory-item-card-highlighted')).toBeNull();
+});
+
+test('highlights an item selected from the all-items view and clears the highlight during location navigation', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Garage',
+      items: [],
+      children: [
+        {
+          id: '2',
+          name: 'Cabinet',
+          items: [
+            { id: '1000', name: 'Hammer', quantity: 1 },
+            { id: '1001', name: 'Batteries', quantity: 5 }
+          ],
+          children: []
+        }
+      ]
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hammer' }));
+
+  expect(screen.getByRole('heading', { name: 'Cabinet' })).toBeInTheDocument();
+  expect(expectItemQuantity('Hammer', 1)).toHaveClass('inventory-item-card-highlighted');
+  expect(expectItemQuantity('Batteries', 5)).not.toHaveClass('inventory-item-card-highlighted');
+
+  const garageBreadcrumb = Array.from(
+    screen.getAllByRole('button', { name: 'Garage' })
+  ).find(button => button.classList.contains('inventory-breadcrumb-button'));
+
+  expect(garageBreadcrumb).toBeInTheDocument();
+
+  fireEvent.click(garageBreadcrumb);
+
+  expect(screen.getByRole('heading', { name: 'Garage' })).toBeInTheDocument();
+
+  const cabinetButton = Array.from(
+    screen.getAllByRole('button', { name: 'Cabinet' })
+  ).find(button => button.classList.contains('inventory-sublocation-button'));
+
+  expect(cabinetButton).toBeInTheDocument();
+
+  fireEvent.click(cabinetButton);
+
+  expect(screen.getByRole('heading', { name: 'Cabinet' })).toBeInTheDocument();
+  expect(expectItemQuantity('Hammer', 1)).not.toHaveClass('inventory-item-card-highlighted');
+  expect(document.querySelector('.inventory-item-card-highlighted')).toBeNull();
+});
+
+test('clears item highlighting when toggling between inventory views', () => {
+  const inventory = [
+    {
+      id: '1',
+      name: 'Garage',
+      items: [
+        { id: '1000', name: 'Hammer', quantity: 1 }
+      ],
+      children: []
+    }
+  ];
+
+  render(
+    <InventoryView
+      inventory={inventory}
+      refreshLocations={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hammer' }));
+
+  expect(expectItemQuantity('Hammer', 1)).toHaveClass('inventory-item-card-highlighted');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display all items' }));
+
+  expect(screen.getByRole('region', { name: 'All items' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show locations' }));
+
+  expect(screen.getByRole('heading', { name: 'Garage' })).toBeInTheDocument();
+  expect(expectItemQuantity('Hammer', 1)).not.toHaveClass('inventory-item-card-highlighted');
+  expect(document.querySelector('.inventory-item-card-highlighted')).toBeNull();
 });
