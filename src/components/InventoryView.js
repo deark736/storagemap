@@ -3,6 +3,7 @@ import * as itemsApi from '../api/items';
 import React, { useState } from 'react';
 import ItemSearchBar from './ItemSearchBar';
 import LocationFilter from './LocationFilter';
+import '../InventoryView.css';
 
 function findLocation(locations, locationId) {
   for (const location of locations) {
@@ -153,6 +154,7 @@ function InventoryView({ inventory, refreshLocations }) {
     try {
       await api.deleteLocation(Number(selectedLocation.id));
       setSelectedLocationId(null);
+      setHighlightedItemId(null);
       await refreshLocations();
       setActionError('');
     } catch (e) {
@@ -247,6 +249,7 @@ function InventoryView({ inventory, refreshLocations }) {
           type="button"
           onClick={() => {
             setSelectedLocationId(location.id);
+            setHighlightedItemId(null);
             setIsEditing(false);
             setIsAddingItem(false);
             setIsAddingLocation(false);
@@ -254,17 +257,8 @@ function InventoryView({ inventory, refreshLocations }) {
             setMovingItemId(null);
           }}
           aria-current={selectedLocationId === location.id ? 'location' : undefined}
-          style={{
-            display: 'block',
-            width: '100%',
-            padding: '6px',
-            paddingLeft: `${10 + depth * 18}px`,
-            marginBottom: '4px',
-            textAlign: 'left',
-            cursor: 'pointer',
-            background: selectedLocationId === location.id ? '#d5e7ff' : 'transparent',
-            border: '0'
-          }}
+          className="inventory-location-button"
+          style={{ '--location-depth': depth }}
         >
           {location.name}
         </button>
@@ -274,10 +268,10 @@ function InventoryView({ inventory, refreshLocations }) {
   }
 
   return (
-    <div>
-      <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-        <h2>StorageMap</h2>
-        <p>Know all the locations.</p>
+    <div className="inventory-view">
+      <div className="inventory-header">
+        <h2>Your Inventory</h2>
+        <p>Organize your belongings and find what you need.</p>
         <ItemSearchBar
           inventory={inventory}
           locationId={filterLocationId || null}
@@ -288,92 +282,125 @@ function InventoryView({ inventory, refreshLocations }) {
           }}
         />
       </div>
-      <div style={{ minHeight: '24px', marginBottom: '10px' }}>
-        {actionError && <p role="alert" style={{ color: '#b00020', margin: 0 }}>{actionError}</p>}
-      </div>
-      <div style={{ display: 'flex', gap: '20px' }}>
-        <div style={{ flex: 1, background: '#e0e0e0', padding: '15px' }}>
-          <p style={{ fontWeight: 'bold' }}>All Locations</p>
+      {actionError && (
+        <p className="inventory-error" role="alert">{actionError}</p>
+      )}
+      <div className="inventory-layout">
+        <div className="inventory-sidebar">
+          <h3 className="inventory-sidebar-heading">All Locations</h3>
           <button
             type="button"
-            style={{ marginBottom: '10px' }}
-            onClick={() => setShowAllItems(current => !current)}
+            className="inventory-button inventory-button-secondary inventory-sidebar-toggle"
+            onClick={() => {
+              setShowAllItems(current => !current);
+              setHighlightedItemId(null);
+            }}
           >
             {showAllItems ? 'Show locations' : 'Display all items'}
           </button>
           {inventory.length === 0 ? (
-            <p style={{ color: '#666', fontSize: '14px' }}>No locations created yet.</p>
+            <p className="inventory-empty-message inventory-empty-message-small">No locations created yet.</p>
           ) : renderLocationTree(inventory)}
           {isAddingLocation && selectedLocationId === null ? (
-            <div style={{ marginTop: '10px' }}>
+            <div className="inventory-form inventory-sidebar-form">
+              <label htmlFor="new-root-location-name">Location name</label>
               <input
+                id="new-root-location-name"
                 type="text"
+                className="inventory-input"
                 value={newLocationName}
                 onChange={event => setNewLocationName(event.target.value)}
                 placeholder="Location name"
-                style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
               />
-              <button type="button" onClick={() => addLocation(null)} style={{ marginRight: '5px' }}>Save</button>
-              <button type="button" onClick={() => { setIsAddingLocation(false); setNewLocationName(''); }}>Cancel</button>
+              <div className="inventory-form-actions">
+                <button
+                  type="button"
+                  className="inventory-button inventory-button-primary"
+                  onClick={() => addLocation(null)}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="inventory-button inventory-button-neutral"
+                  onClick={() => {
+                    setIsAddingLocation(false);
+                    setNewLocationName('');
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           ) : (
-            <button type="button" style={{ marginTop: '10px' }} onClick={() => {
-              setSelectedLocationId(null);
-              setIsAddingLocation(true);
-            }}>
+            <button
+              type="button"
+              className="inventory-button inventory-button-primary inventory-sidebar-add"
+              onClick={() => {
+                setSelectedLocationId(null);
+                setHighlightedItemId(null);
+                setIsAddingLocation(true);
+              }}
+            >
               Add Location
             </button>
           )}
         </div>
-        <div style={{ flex: 2, background: '#f5f5f5', padding: '15px' }}>
+        <div className="inventory-panel">
           {showAllItems ? (
             <section aria-label="All items">
-              <h3>All Items</h3>
+              <h3 className="inventory-panel-heading">All Items</h3>
               <LocationFilter
                 locations={locations}
                 value={filterLocationId}
                 onChange={setFilterLocationId}
               />
               {filteredItems.length > 0 ? (
-                <ol>
+                <ol className="inventory-item-list inventory-all-items-list">
                   {filteredItems.map(({ item, location, path }) => (
-                    <li key={item.id} style={{ marginBottom: '8px' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedLocationId(location.id);
-                          setShowAllItems(false);
-                          setHighlightedItemId(item.id);
-                        }}
-                        style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }}
-                      >
-                        {item.name} (×{item.quantity ?? 1})
-                      </button>
+                    <li key={item.id} className="inventory-item-card">
+                      <div className="inventory-item-heading">
+                        <button
+                          type="button"
+                          className="inventory-item-name inventory-item-link"
+                          onClick={() => {
+                            setSelectedLocationId(location.id);
+                            setShowAllItems(false);
+                            setHighlightedItemId(item.id);
+                          }}
+                        >
+                          {item.name}
+                        </button>
+                        <span className="inventory-item-quantity">×{item.quantity ?? 1}</span>
+                      </div>
                       {item.description?.trim() && (
-                        <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                        <span className="inventory-item-description">
                           {item.description}
                         </span>
                       )}
-                      <span style={{ display: 'block', color: '#666', fontSize: '12px' }}>
+                      <span className="inventory-item-path">
                         {path.map(part => part.name).join(' > ')}
                       </span>
                     </li>
                   ))}
                 </ol>
               ) : (
-                <p style={{ color: '#666', fontStyle: 'italic' }}>No items match the selected location.</p>
+                <p className="inventory-empty-message inventory-empty-message-italic">No items match the selected location.</p>
               )}
             </section>
           ) : selectedLocation ? (
             <>
-              <p style={{ fontSize: '12px', color: '#666' }}>
+              <p className="inventory-breadcrumbs">
                 {selectedPath.map((location, index) => (
                   <React.Fragment key={location.id}>
                     {index > 0 && ' > '}
                     <button
                       type="button"
-                      onClick={() => setSelectedLocationId(location.id)}
-                      style={{ border: 0, background: 'none', padding: 0, color: 'inherit', cursor: 'pointer' }}
+                      onClick={() => {
+                        setSelectedLocationId(location.id);
+                        setHighlightedItemId(null);
+                      }}
+                      className="inventory-breadcrumb-button"
                     >
                       {location.name}
                     </button>
@@ -381,129 +408,254 @@ function InventoryView({ inventory, refreshLocations }) {
                 ))}
               </p>
               {isEditing ? (
-                <div style={{ marginBottom: '15px' }}>
+                <div className="inventory-form">
+                  <label htmlFor="rename-location-name">New name</label>
                   <input
+                    id="rename-location-name"
                     type="text"
+                    className="inventory-input"
                     value={newName}
                     onChange={event => setNewName(event.target.value)}
                     placeholder="New name"
-                    style={{ marginRight: '5px', padding: '4px' }}
                   />
-                  <button type="button" onClick={saveLocationName} style={{ marginRight: '5px' }}>Save</button>
-                  <button type="button" onClick={() => setIsEditing(false)}>Cancel</button>
+                  <div className="inventory-form-actions">
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-primary"
+                      onClick={saveLocationName}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => setIsEditing(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
-                  <h3>{selectedLocation.name}</h3>
-                  <div style={{ marginBottom: '15px' }}>
-                    <button type="button" style={{ marginRight: '5px' }} onClick={() => setIsAddingItem(true)}>Add item</button>
-                    <button type="button" style={{ marginRight: '5px' }} onClick={() => {
-                      setIsAddingLocation(true);
-                      setNewLocationName('');
-                    }}>
+                  <h3 className="inventory-panel-heading">{selectedLocation.name}</h3>
+                  <div className="inventory-actions">
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-primary"
+                      onClick={() => setIsAddingItem(true)}
+                    >
+                      Add item
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-secondary"
+                      onClick={() => {
+                        setIsAddingLocation(true);
+                        setNewLocationName('');
+                      }}
+                    >
                       Add sublocation
                     </button>
-                    <button type="button" style={{ marginRight: '5px' }} onClick={() => {
-                      setIsEditing(true);
-                      setNewName(selectedLocation.name);
-                    }}>Rename</button>
-                    <button type="button" style={{ marginRight: '5px' }} onClick={() => {
-                      setMovingLocation(true);
-                      setTargetLocationId('');
-                    }}>Move location</button>
-                    <button type="button" style={{ background: '#ffcccc', marginRight: '5px' }} onClick={deleteSelectedLocation}>Delete</button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => {
+                        setIsEditing(true);
+                        setNewName(selectedLocation.name);
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => {
+                        setMovingLocation(true);
+                        setTargetLocationId('');
+                      }}
+                    >
+                      Move location
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-danger"
+                      onClick={deleteSelectedLocation}
+                    >
+                      Delete
+                    </button>
                   </div>
                 </>
               )}
 
               {isAddingLocation && selectedLocationId !== null && (
-                <div style={{ marginBottom: '15px', background: '#fff', padding: '10px', border: '1px solid #ccc' }}>
+                <div className="inventory-form">
+                  <label htmlFor="new-sublocation-name">Sublocation name</label>
                   <input
+                    id="new-sublocation-name"
                     type="text"
+                    className="inventory-input"
                     value={newLocationName}
                     onChange={event => setNewLocationName(event.target.value)}
                     placeholder="Sublocation name"
-                    style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
                   />
-                  <button type="button" onClick={() => addLocation(selectedLocation.id)} style={{ marginRight: '5px' }}>Save</button>
-                  <button type="button" onClick={() => { setIsAddingLocation(false); setNewLocationName(''); }}>Cancel</button>
+                  <div className="inventory-form-actions">
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-primary"
+                      onClick={() => addLocation(selectedLocation.id)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => {
+                        setIsAddingLocation(false);
+                        setNewLocationName('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
 
               {movingLocation && (
-                <div style={{ marginBottom: '15px' }}>
-                  <label>
-                    Move location and everything inside it to{' '}
-                    <select
-                      aria-label="Move location destination"
-                      value={targetLocationId}
-                      onChange={event => setTargetLocationId(event.target.value)}
-                      style={{ marginRight: '5px', padding: '2px' }}
-                    >
-                      <option value="">Select destination...</option>
-                      <option value="root">Main</option>
-                      {moveableLocations.map(({ location, depth }) => (
-                        <option key={location.id} value={location.id}>
-                          {`${'— '.repeat(depth)}${location.name}`}
-                        </option>
-                      ))}
-                    </select>
+                <div className="inventory-form">
+                  <label htmlFor="move-location-destination">
+                    Move location and everything inside it to
                   </label>
-                  <button type="button" onClick={moveSelectedLocation} style={{ marginRight: '5px' }}>Confirm</button>
-                  <button type="button" onClick={() => { setMovingLocation(false); setTargetLocationId(''); }}>Cancel</button>
+                  <select
+                    id="move-location-destination"
+                    className="inventory-input"
+                    aria-label="Move location destination"
+                    value={targetLocationId}
+                    onChange={event => setTargetLocationId(event.target.value)}
+                  >
+                    <option value="">Select destination...</option>
+                    <option value="root">Main</option>
+                    {moveableLocations.map(({ location, depth }) => (
+                      <option key={location.id} value={location.id}>
+                        {`${'— '.repeat(depth)}${location.name}`}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="inventory-form-actions">
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-primary"
+                      onClick={moveSelectedLocation}
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => {
+                        setMovingLocation(false);
+                        setTargetLocationId('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
 
               {isAddingItem && (
-                <div style={{ marginBottom: '15px', background: '#fff', padding: '10px', border: '1px solid #ccc' }}>
+                <div className="inventory-form">
+                  <label htmlFor="new-item-name">Item name</label>
                   <input
+                    id="new-item-name"
                     type="text"
+                    className="inventory-input"
                     value={newItemName}
                     onChange={event => setNewItemName(event.target.value)}
                     placeholder="Item name"
-                    style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
                   />
                   <label htmlFor="new-item-quantity">Quantity</label>
                   <input
                     id="new-item-quantity"
                     type="number"
+                    className="inventory-input"
                     min="1"
                     step="1"
                     value={newItemQuantity}
                     onChange={event => setNewItemQuantity(event.target.value)}
-                    style={{ width: '100%', marginBottom: '5px', padding: '4px' }}
                   />
                   <label htmlFor="new-item-description">Description (optional)</label>
                   <textarea
                     id="new-item-description"
+                    className="inventory-input"
                     rows={3}
                     value={newItemDescription}
                     onChange={event => setNewItemDescription(event.target.value)}
-                    style={{ width: '100%', marginBottom: '5px', padding: '4px', resize: 'vertical', boxSizing: 'border-box' }}
                   />
-                  <button type="button" onClick={addItem} style={{ marginRight: '5px' }}>Save</button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAddingItem(false);
-                      setNewItemName('');
-                      setNewItemQuantity('1');
-                      setNewItemDescription('');
-                      setActionError('');
-                    }}
-                  >
-                    Cancel
-                  </button>
+                  <div className="inventory-form-actions">
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-primary"
+                      onClick={addItem}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="inventory-button inventory-button-neutral"
+                      onClick={() => {
+                        setIsAddingItem(false);
+                        setNewItemName('');
+                        setNewItemQuantity('1');
+                        setNewItemDescription('');
+                        setActionError('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
 
               {selectedLocation.children?.length > 0 && (
-                <div style={{ marginBottom: '15px' }}>
-                  <strong>Sublocations:</strong>
-                  <ul>
+                <div className="inventory-sublocations">
+                  <h4 className="inventory-section-heading">Sublocations</h4>
+                  <ul className="inventory-sublocation-list">
                     {selectedLocation.children.map(child => (
                       <li key={child.id}>
-                        <button type="button" onClick={() => setSelectedLocationId(child.id)}>{child.name}</button>
+                        <button
+                          type="button"
+                          className="inventory-sublocation-button"
+                          onClick={() => {
+                            setSelectedLocationId(child.id);
+                            setHighlightedItemId(null);
+                          }}
+                        >
+                          <svg
+                            className="inventory-sublocation-icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                          </svg>
+                          <span className="inventory-sublocation-name">{child.name}</span>
+                          <svg
+                            className="inventory-sublocation-chevron"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m9 18 6-6-6-6" />
+                          </svg>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -512,77 +664,123 @@ function InventoryView({ inventory, refreshLocations }) {
 
               {selectedLocation.items?.length > 0 ? (
                 <div>
-                  <strong>Items:</strong>
-                  <ul>
+                  <h4 className="inventory-section-heading">Items</h4>
+                  <ul className="inventory-item-list">
                     {selectedLocation.items.map(item => (
                       <li
                         key={item.id}
-                        style={{
-                          marginBottom: '8px',
-                          background: highlightedItemId === item.id ? '#fff3bf' : 'transparent'
-                        }}
+                        className={`inventory-item-card${highlightedItemId === item.id ? ' inventory-item-card-highlighted' : ''}`}
                       >
                         {editingItemId === item.id ? (
-                          <>
+                          <div className="inventory-form inventory-item-form">
+                            <label htmlFor={`edit-item-name-${item.id}`}>Item name</label>
                             <input
+                              id={`edit-item-name-${item.id}`}
                               type="text"
-                              aria-label="Item name"
+                              className="inventory-input"
                               value={editedItemName}
                               onChange={event => setEditedItemName(event.target.value)}
-                              style={{ padding: '2px', marginRight: '5px' }}
                             />
                             <label htmlFor={`edit-item-quantity-${item.id}`}>Quantity</label>
                             <input
                               id={`edit-item-quantity-${item.id}`}
                               type="number"
+                              className="inventory-input"
                               min="1"
                               step="1"
                               value={editedItemQuantity}
                               onChange={event => setEditedItemQuantity(event.target.value)}
-                              style={{ width: '70px', padding: '2px', marginRight: '5px' }}
                             />
                             <label htmlFor={`edit-item-description-${item.id}`}>Description (optional)</label>
                             <textarea
                               id={`edit-item-description-${item.id}`}
+                              className="inventory-input"
                               rows={3}
                               value={editedItemDescription}
                               onChange={event => setEditedItemDescription(event.target.value)}
-                              style={{ display: 'block', width: '100%', marginBottom: '5px', padding: '4px', resize: 'vertical', boxSizing: 'border-box' }}
                             />
-                            <button type="button" onClick={() => saveItemDetails(item.id)} style={{ marginRight: '3px', fontSize: '10px' }}>Save</button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingItemId(null);
-                                setEditedItemName('');
-                                setEditedItemQuantity('1');
-                                setEditedItemDescription('');
-                                setActionError('');
-                              }}
-                              style={{ fontSize: '10px' }}
-                            >
-                              Cancel
-                            </button>
-                          </>
+                            <div className="inventory-form-actions">
+                              <button
+                                type="button"
+                                className="inventory-button inventory-button-primary"
+                                onClick={() => saveItemDetails(item.id)}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="inventory-button inventory-button-neutral"
+                                onClick={() => {
+                                  setEditingItemId(null);
+                                  setEditedItemName('');
+                                  setEditedItemQuantity('1');
+                                  setEditedItemDescription('');
+                                  setActionError('');
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
                         ) : (
                           <>
-                            {item.name} (×{item.quantity ?? 1})
-                            <button type="button" style={{ marginLeft: '10px', fontSize: '10px' }} onClick={() => {
-                              setEditingItemId(item.id);
-                              setEditedItemName(item.name);
-                              setEditedItemQuantity(String(item.quantity ?? 1));
-                              setEditedItemDescription(item.description ?? '');
-                              setMovingItemId(null);
-                              setTargetLocationId('');
-                              setActionError('');
-                            }}>Edit</button>
-                            {movingItemId === item.id ? (
-                              <span style={{ marginLeft: '10px' }}>
+                            <div className="inventory-item-heading">
+                              <span className="inventory-item-name">{item.name}</span>
+                              <span className="inventory-item-quantity">×{item.quantity ?? 1}</span>
+                            </div>
+                            {item.description?.trim() && (
+                              <span className="inventory-item-description">
+                                {item.description}
+                              </span>
+                            )}
+                            <div className="inventory-item-actions">
+                              <button
+                                type="button"
+                                className="inventory-button inventory-button-neutral inventory-button-small"
+                                onClick={() => {
+                                  setEditingItemId(item.id);
+                                  setEditedItemName(item.name);
+                                  setEditedItemQuantity(String(item.quantity ?? 1));
+                                  setEditedItemDescription(item.description ?? '');
+                                  setMovingItemId(null);
+                                  setTargetLocationId('');
+                                  setActionError('');
+                                }}
+                              >
+                                Edit
+                              </button>
+                              {movingItemId !== item.id && (
+                                <button
+                                  type="button"
+                                  className="inventory-button inventory-button-neutral inventory-button-small"
+                                  onClick={() => {
+                                    setMovingItemId(item.id);
+                                    setTargetLocationId('');
+                                    setEditingItemId(null);
+                                  }}
+                                >
+                                  Move
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="inventory-button inventory-button-danger inventory-button-small"
+                                onClick={() => handleDeleteItem(item)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                            {movingItemId === item.id && (
+                              <div className="inventory-form inventory-item-move-form">
+                                <label htmlFor={`move-item-destination-${item.id}`}>
+                                  Move item to
+                                </label>
                                 <select
+                                  id={`move-item-destination-${item.id}`}
+                                  className="inventory-input"
                                   aria-label={`Move ${item.name} to location`}
                                   value={targetLocationId}
                                   onChange={event => setTargetLocationId(event.target.value)}
-                                  style={{ marginRight: '5px', padding: '2px' }}
                                 >
                                   <option value="">Select location...</option>
                                   {locations
@@ -593,27 +791,26 @@ function InventoryView({ inventory, refreshLocations }) {
                                       </option>
                                     ))}
                                 </select>
-                                <button type="button" onClick={() => moveItem(item)} style={{ marginRight: '3px', fontSize: '10px' }}>Confirm</button>
-                                <button type="button" onClick={() => { setMovingItemId(null); setTargetLocationId(''); }} style={{ fontSize: '10px' }}>Cancel</button>
-                              </span>
-                            ) : (
-                              <button type="button" style={{ marginLeft: '5px', fontSize: '10px' }} onClick={() => {
-                                setMovingItemId(item.id);
-                                setTargetLocationId('');
-                                setEditingItemId(null);
-                              }}>Move</button>
-                            )}
-                            <button
-                              type="button"
-                              style={{ marginLeft: '5px', fontSize: '10px', background: '#ffcccc' }}
-                              onClick={() => handleDeleteItem(item)}
-                            >
-                              Delete
-                            </button>
-                            {item.description?.trim() && (
-                              <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                                {item.description}
-                              </span>
+                                <div className="inventory-form-actions">
+                                  <button
+                                    type="button"
+                                    className="inventory-button inventory-button-primary"
+                                    onClick={() => moveItem(item)}
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="inventory-button inventory-button-neutral"
+                                    onClick={() => {
+                                      setMovingItemId(null);
+                                      setTargetLocationId('');
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
                             )}
                           </>
                         )}
@@ -622,11 +819,11 @@ function InventoryView({ inventory, refreshLocations }) {
                   </ul>
                 </div>
               ) : (
-                <p style={{ color: '#666', fontStyle: 'italic' }}>No items inside this location yet.</p>
+                <p className="inventory-empty-message inventory-empty-message-italic">No items inside this location yet.</p>
               )}
             </>
           ) : (
-            <p style={{ color: '#666' }}>Select a location from the sidebar or add a location to begin.</p>
+            <p className="inventory-empty-message">Select a location from the sidebar or add a location to begin.</p>
           )}
         </div>
       </div>

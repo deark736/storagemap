@@ -20,9 +20,9 @@ function SearchResultsList({ items, inventory, loading, error, onSelectResult })
       <div
         role="list"
         aria-label="Search results"
-        style={{ background: '#fff', border: '1px solid #ccc', borderTop: 0 }}
+        className="inventory-search-results"
       >
-        <p role="alert" style={{ margin: 0, padding: '8px', color: '#b00020' }}>{error}</p>
+        <p role="alert" className="inventory-search-message inventory-search-error">{error}</p>
       </div>
     );
   }
@@ -32,9 +32,9 @@ function SearchResultsList({ items, inventory, loading, error, onSelectResult })
       <div
         role="list"
         aria-label="Search results"
-        style={{ background: '#fff', border: '1px solid #ccc', borderTop: 0 }}
+        className="inventory-search-results"
       >
-        <p style={{ margin: 0, padding: '8px', color: '#666' }}>Searching...</p>
+        <p className="inventory-search-message">Searching...</p>
       </div>
     );
   }
@@ -43,7 +43,7 @@ function SearchResultsList({ items, inventory, loading, error, onSelectResult })
     <div
       role="list"
       aria-label="Search results"
-      style={{ background: '#fff', border: '1px solid #ccc', borderTop: 0 }}
+      className="inventory-search-results"
     >
       {items.length > 0 ? items.map(item => {
         const match = findLocationWithPath(inventory, item.locationId);
@@ -55,31 +55,25 @@ function SearchResultsList({ items, inventory, loading, error, onSelectResult })
             type="button"
             role="listitem"
             key={item.id}
+            className="inventory-search-result"
             onClick={() => onSelectResult(locationId, String(item.id))}
-            style={{
-              display: 'block',
-              width: '100%',
-              padding: '8px',
-              textAlign: 'left',
-              border: 0,
-              borderBottom: '1px solid #eee',
-              background: 'white',
-              cursor: 'pointer'
-            }}
           >
-            <strong>{item.name} (×{item.quantity ?? 1})</strong>
+            <span className="inventory-item-heading">
+              <span className="inventory-item-name">{item.name}</span>
+              <span className="inventory-item-quantity">×{item.quantity ?? 1}</span>
+            </span>
             {item.description?.trim() && (
-              <span style={{ display: 'block', color: '#666', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              <span className="inventory-item-description">
                 {item.description}
               </span>
             )}
-            <span style={{ display: 'block', color: '#666', fontSize: '12px' }}>
+            <span className="inventory-item-path">
               {pathNames}
             </span>
           </button>
         );
       }) : (
-        <p style={{ margin: 0, padding: '8px', color: '#666' }}>No matching items found.</p>
+        <p className="inventory-search-message">No matching items found.</p>
       )}
     </div>
   );

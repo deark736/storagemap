@@ -2,10 +2,11 @@ import React from 'react';
 
 function LocationFilter({ locations, value, onChange }) {
   return (
-    <label style={{ display: 'block', marginBottom: '10px' }}>
-      Filter by location{' '}
+    <label className="inventory-location-filter">
+      <span>Filter by location</span>
       <select
         aria-label="Filter items by location"
+        className="inventory-location-filter-select"
         value={value}
         onChange={event => onChange(event.target.value)}
       >
