@@ -26,12 +26,15 @@ async function withAuthApi(run) {
     const base =
       `http://127.0.0.1:${server.address().port}/api/auth`;
 
-    const request = (path, method = 'GET', body, cookie) =>
+    const request = (
+      path, method = 'GET', body, cookie, headers = {}
+    ) =>
       fetch(`${base}${path}`, {
         method,
         headers: {
           'Content-Type': 'application/json',
-          ...(cookie ? { Cookie: cookie } : {})
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...headers
         },
         ...(body !== undefined
           ? { body: JSON.stringify(body) }
@@ -120,31 +123,221 @@ test('auth API registers users without exposing passwords', async () => {
   });
 });
 
-test('auth API rejects invalid registration requests', async () => {
-  await withAuthApi(async ({ db, request }) => {
-    const invalidUsers = [
-      {},
-      { ...testUser, username: 'ab' },
-      { ...testUser, username: 'invalid username' },
-      { ...testUser, email: 'invalid-email' },
-      { ...testUser, password: 'short' },
-      { ...testUser, password: 'a'.repeat(129) }
-    ];
+test('auth API prevents caching of authentication responses', async () => {
+  await withAuthApi(async ({ request, register, login }) => {
+    const invalidRegistrationResponse = await request(
+      '/register', 'POST', {}
+    );
 
-    for (const user of invalidUsers) {
+    assert.equal(invalidRegistrationResponse.status, 400);
+    assert.equal(
+      invalidRegistrationResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const registrationResponse = await register();
+
+    assert.equal(registrationResponse.status, 201);
+    assert.equal(
+      registrationResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const invalidLoginResponse = await request('/login', 'POST', {
+      identifier: testUser.username,
+      password: 'WrongPassword'
+    });
+
+    assert.equal(invalidLoginResponse.status, 401);
+    assert.equal(
+      invalidLoginResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const loginResponse = await login();
+
+    assert.equal(loginResponse.status, 200);
+    assert.equal(
+      loginResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const cookie = extractCookie(loginResponse);
+
+    const meResponse = await request(
+      '/me', 'GET', undefined, cookie
+    );
+
+    assert.equal(meResponse.status, 200);
+    assert.equal(
+      meResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const logoutResponse = await request(
+      '/logout', 'POST', undefined, cookie
+    );
+
+    assert.equal(logoutResponse.status, 204);
+    assert.equal(
+      logoutResponse.headers.get('cache-control'),
+      'no-store'
+    );
+
+    const unauthorizedResponse = await request('/me');
+
+    assert.equal(unauthorizedResponse.status, 401);
+    assert.equal(
+      unauthorizedResponse.headers.get('cache-control'),
+      'no-store'
+    );
+  });
+});
+
+test('auth API rejects invalid registration requests', async () => {
+  const invalidUsers = [
+    {},
+    { ...testUser, username: 'ab' },
+    { ...testUser, username: 'invalid username' },
+    { ...testUser, email: 'invalid-email' },
+    { ...testUser, password: 'short' },
+    { ...testUser, password: 'a'.repeat(129) }
+  ];
+
+  for (const user of invalidUsers) {
+    await withAuthApi(async ({ db, request }) => {
       const response = await request(
         '/register', 'POST', user
       );
 
       assert.equal(response.status, 400);
+
+      const result = db.prepare(`
+        SELECT COUNT(*) AS count FROM users
+      `).get();
+
+      assert.equal(result.count, 0);
+    });
+  }
+});
+
+test('auth API limits registration requests', async () => {
+  await withAuthApi(async ({ db, request }) => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await request('/register', 'POST', {});
+
+      assert.equal(response.status, 400);
     }
 
-    const result = db.prepare(`
+    const response = await request('/register', 'POST', testUser);
+
+    assert.equal(response.status, 429);
+    assert.ok(response.headers.get('ratelimit'));
+    assert.ok(response.headers.get('retry-after'));
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+
+    const result = await response.json();
+
+    assert.equal(
+      result.error,
+      'Too many registration attempts. Please try again later.'
+    );
+
+    const users = db.prepare(`
       SELECT COUNT(*) AS count FROM users
     `).get();
 
-    assert.equal(result.count, 0);
+    assert.equal(users.count, 0);
   });
+});
+
+test('auth API ignores untrusted forwarded IP headers', async () => {
+  await withAuthApi(async ({ request }) => {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const clientIp = `192.0.2.${attempt + 1}`;
+
+      const response = await request(
+        '/register', 'POST', {}, undefined, {
+          'X-Real-IP': clientIp,
+          'X-Forwarded-For': clientIp
+        }
+      );
+
+      assert.equal(response.status, attempt < 5 ? 400 : 429);
+    }
+  });
+});
+
+test('auth API isolates Railway client IP rate limits', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousRailwayEnvironmentId = process.env.RAILWAY_ENVIRONMENT_ID;
+
+  process.env.NODE_ENV = 'production';
+  process.env.RAILWAY_ENVIRONMENT_ID = 'test-environment';
+
+  try {
+    await withAuthApi(async ({ request }) => {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const response = await request(
+          '/register', 'POST', {}, undefined, {
+            'X-Real-IP': '192.0.2.1',
+            'X-Forwarded-For': `198.51.100.${attempt + 1}`
+          }
+        );
+
+        assert.equal(response.status, attempt < 5 ? 400 : 429);
+      }
+
+      const response = await request(
+        '/register', 'POST', {}, undefined, {
+          'X-Real-IP': '192.0.2.2'
+        }
+      );
+
+      assert.equal(response.status, 400);
+
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const ipv6Response = await request(
+          '/register', 'POST', {}, undefined, {
+            'X-Real-IP': `2001:db8:1234:5600::${attempt + 1}`
+          }
+        );
+
+        assert.equal(ipv6Response.status, attempt < 5 ? 400 : 429);
+      }
+
+      const differentSubnetResponse = await request(
+        '/register', 'POST', {}, undefined, {
+          'X-Real-IP': '2001:db8:1234:5700::1'
+        }
+      );
+
+      assert.equal(differentSubnetResponse.status, 400);
+
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const fallbackResponse = await request(
+          '/register', 'POST', {}, undefined,
+          attempt % 2 === 0
+            ? {}
+            : { 'X-Real-IP': `invalid-ip-${attempt}` }
+        );
+
+        assert.equal(fallbackResponse.status, attempt < 5 ? 400 : 429);
+      }
+    });
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousNodeEnv;
+    }
+
+    if (previousRailwayEnvironmentId === undefined) {
+      delete process.env.RAILWAY_ENVIRONMENT_ID;
+    } else {
+      process.env.RAILWAY_ENVIRONMENT_ID = previousRailwayEnvironmentId;
+    }
+  }
 });
 
 test('auth API rejects duplicate usernames and emails', async () => {
@@ -227,6 +420,50 @@ test('auth API rejects incorrect login credentials', async () => {
         result.error,
         'Invalid username, email, or password'
       );
+    }
+  });
+});
+
+test('auth API limits unsuccessful login requests', async () => {
+  await withAuthApi(async ({ request, register, login }) => {
+    assert.equal((await register()).status, 201);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await request('/login', 'POST', {
+        identifier: testUser.username,
+        password: 'WrongPassword'
+      });
+
+      assert.equal(response.status, 401);
+    }
+
+    const response = await login();
+
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.ok(response.headers.get('ratelimit'));
+    assert.ok(response.headers.get('retry-after'));
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+
+    const result = await response.json();
+
+    assert.equal(
+      result.error,
+      'Too many login attempts. Please try again later.'
+    );
+  });
+});
+
+test('auth API does not count successful logins toward the rate limit', async () => {
+  await withAuthApi(async ({ register, login }) => {
+    assert.equal((await register()).status, 201);
+
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const response = await login();
+
+      assert.equal(response.status, 200);
+      extractCookie(response);
+      await response.json();
     }
   });
 });

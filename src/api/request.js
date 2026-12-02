@@ -21,9 +21,19 @@ async function readError(response) {
 
 export async function request(url, options = {}) {
   const requestSessionVersion = sessionVersion;
+  const method = (options.method || 'GET').toUpperCase();
+  const requiresCsrfHeader = !['GET', 'HEAD', 'OPTIONS'].includes(method);
 
   const response = await fetch(url, {
     ...options,
+    ...(requiresCsrfHeader
+      ? {
+        headers: {
+          ...options.headers,
+          'X-StorageMap-Request': '1'
+        }
+      }
+      : {}),
     credentials: 'same-origin'
   });
 

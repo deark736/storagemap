@@ -5,6 +5,7 @@ function LocationFilter({ locations, value, onChange }) {
     <label className="inventory-location-filter">
       <span>Filter by location</span>
       <select
+        name="locationFilter"
         aria-label="Filter items by location"
         className="inventory-location-filter-select"
         value={value}

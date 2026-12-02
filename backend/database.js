@@ -330,7 +330,37 @@ function initializeDatabase(db) {
   return db;
 }
 
-const dbPath = path.join(__dirname, 'storagemap.db');
+function resolveDatabasePath() {
+  const configuredPath = process.env.DATABASE_PATH;
+
+  if (process.env.NODE_ENV === 'production') {
+    if (!configuredPath || !configuredPath.trim()) {
+      throw new Error('DATABASE_PATH is required in production');
+    }
+
+    if (!path.isAbsolute(configuredPath)) {
+      throw new Error('DATABASE_PATH must be absolute in production');
+    }
+
+    if (process.env.RAILWAY_ENVIRONMENT_ID) {
+      const volumePath = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+
+      if (!volumePath || !path.isAbsolute(volumePath)) {
+        throw new Error('A Railway persistent volume is required');
+      }
+
+      const expectedPath = path.join(volumePath, 'storagemap.db');
+
+      if (path.resolve(configuredPath) !== path.resolve(expectedPath)) {
+        throw new Error('DATABASE_PATH must point to storagemap.db on the Railway volume');
+      }
+    }
+  }
+
+  return configuredPath || path.join(__dirname, 'storagemap.db');
+}
+
+const dbPath = resolveDatabasePath();
 const db = initializeDatabase(new Database(dbPath));
 
 module.exports = db;

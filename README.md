@@ -1,5 +1,7 @@
-# storagemap
+# StorageMap
+
 A web application for organizing household belongings, managing storage locations, and quickly finding stored items.
+
 ## Favorite Quote
 
 > "But what is grief, if not love persevering?"
@@ -18,55 +20,259 @@ A web application for organizing household belongings, managing storage location
 >
 > — Rachel House, *Moana* (2016)
 
+## Features
 
-## Frontend
-
-The frontend uses React and provides an interface for managing inventory items and nested storage locations.
-
-### Features
-
-- Create and manage storage locations and sublocations.
-- Add, rename, move, and delete inventory items.
+- Register, log in, and log out securely.
+- Maintain a separate inventory for each user.
+- Create, rename, move, and delete storage locations and sublocations.
+- Organize storage locations into nested hierarchies.
 - Move locations together with their contents.
-- Search for inventory items.
+- Create, edit, move, and delete inventory items.
+- Manage item quantities and descriptions.
+- Search for items using case-insensitive partial-name matching.
+- Filter items by storage location, including descendant locations.
+- View items across all storage locations.
+- Confirm item deletion before removing inventory records.
+- Prevent deletion of locations containing items or sublocations.
+- Persist user accounts, sessions, locations, and items in SQLite.
+- Access the application through a responsive web interface.
 
-### Running the frontend
+## Technology Stack
 
-From the project root:
+| Component | Technology |
+| --- | --- |
+| Frontend | React |
+| Backend | Node.js and Express |
+| Database | SQLite (better-sqlite3) |
+| Authentication | Server-side sessions and HTTP-only cookies |
+| Password hashing | Node.js scrypt |
+| Security headers | Helmet |
+| Rate limiting | express-rate-limit |
+| Frontend testing | Jest and React Testing Library |
+| Backend testing | Node.js test runner |
+| Backend linting | ESLint |
+| Planned hosting | Railway |
+
+## Architecture
+
+During development, the React frontend and Express backend run on separate ports. The React development server proxies API requests to the backend.
+
+In production, Express serves both the compiled React application and the REST API from a single origin.
+
+SQLite stores user accounts, authentication sessions, storage locations, categories, and inventory items. Inventory access is restricted to the authenticated user.
+
+## Prerequisites
+
+- Node.js 24.x
+- npm
+- Git
+
+## Installation
+
+Clone the repository and navigate to the project directory:
 
 ```bash
-npm install
+git clone https://github.com/deark736/storagemap.git
+cd storagemap
 ```
 
-Start the React development server on port 3001:
+Install frontend and backend dependencies:
+
+```bash
+npm ci
+npm ci --prefix backend
+```
+
+## Running Locally
+
+### Start the backend
+
+From the project root, run:
+
+```bash
+npm start --prefix backend
+```
+
+The backend runs at http://localhost:3000 by default.
+
+The local SQLite database is initialized automatically at `backend/storagemap.db` unless a different database path is configured.
+
+### Start the frontend
+
+Open a separate terminal in the project root.
+
+On Windows PowerShell:
 
 ```powershell
-$env:PORT=3001
+$env:PORT = '3001'
 npm start
+```
+
+On macOS or Linux:
+
+```bash
+PORT=3001 npm start
 ```
 
 Open http://localhost:3001 in your browser.
 
-### Running the backend
+## API Overview
 
-Open another terminal:
+| Endpoint | Purpose |
+| --- | --- |
+| `/api/health` | Application health check |
+| `/api/auth/register` | User registration |
+| `/api/auth/login` | User authentication |
+| `/api/auth/me` | Current authenticated user |
+| `/api/auth/logout` | Session termination |
+| `/api/locations` | Storage location management |
+| `/api/items` | Inventory item management and search |
+
+Inventory endpoints require authentication. State-changing API requests require the `X-StorageMap-Request: 1` header, which is supplied automatically by the frontend.
+
+## Security
+
+StorageMap implements the following security measures:
+
+- Password hashing using scrypt and randomly generated salts.
+- Cryptographically random session tokens stored as hashes in the database.
+- HTTP-only session cookies with SameSite=Lax.
+- Secure session cookies in production.
+- Session expiration and server-side invalidation.
+- User-specific inventory access controls.
+- Database-level inventory ownership constraints.
+- Parameterized SQL queries.
+- Authentication request rate limiting.
+- Cross-site request forgery protection using a custom request header.
+- Production security headers and Content Security Policy.
+- Prevention of caching authentication and protected inventory responses.
+- JSON request body size limits.
+- Sanitized API error responses.
+
+Production deployment requires HTTPS and a persistent database location.
+
+## Testing
+
+Run all frontend tests from the project root:
 
 ```bash
-cd backend
-npm install
-node server.js
+npm test -- --watchAll=false --runInBand
 ```
 
-The Express backend runs on http://localhost:3000.
+Run all backend tests:
 
-### Running tests
+```bash
+npm test --prefix backend
+```
+
+Run backend linting:
+
+```bash
+npm run lint --prefix backend
+```
+
+Audit backend production dependencies:
+
+```bash
+npm audit --prefix backend --omit=dev
+```
+
+Automated tests cover authentication, database integrity, inventory ownership, storage location management, item management, search, request protection, and API error handling.
+
+## Production Build
 
 From the project root:
 
 ```bash
-npm test
+npm ci
+npm run build:production
 ```
 
-### Current limitations
+The production build installs backend production dependencies and generates the optimized React application in the `build` directory.
 
-Inventory data is currently stored in React state and is not yet persisted to SQLite. Frontend and backend integration is planned for a later development stage.
+The production build excludes backend development dependencies. To restore them for local development and linting, run:
+
+```bash
+npm ci --prefix backend
+```
+
+## Environment Variables
+
+| Variable | Description |
+| --- | --- |
+| `NODE_ENV` | Set to `production` when deploying |
+| `PORT` | Express listening port; defaults to 3000 |
+| `DATABASE_PATH` | SQLite database file path; an absolute path is required in production |
+
+When running on Railway, StorageMap also uses Railway-provided environment variables to validate the persistent volume configuration and determine the client IP for authentication rate limiting.
+
+## Planned Railway Deployment
+
+StorageMap is designed to run as a single Railway service with a persistent SQLite volume.
+
+### Service Configuration
+
+| Setting | Value |
+| --- | --- |
+| Deployment branch | `main` |
+| Root directory | `/` |
+| Builder | Railpack |
+| Node.js version | 24.x |
+| Build command | `npm run build:production` |
+| Start command | `npm run start:production` |
+| Healthcheck path | `/api/health` |
+| Healthcheck timeout | 300 seconds |
+| Replicas | 1 |
+| Restart policy | On Failure |
+| Maximum restart attempts | 3 |
+| Serverless | Enabled |
+| Volume mount path | `/data` |
+
+### Production Environment Variables
+
+```dotenv
+NODE_ENV=production
+DATABASE_PATH=/data/storagemap.db
+```
+
+Railway supplies the `PORT` environment variable automatically.
+
+### Deployment Procedure
+
+1. Create a Railway project connected to the GitHub repository.
+2. Configure the service to deploy from the `main` branch.
+3. Apply the build, start, and healthcheck settings.
+4. Attach a persistent volume mounted at `/data`.
+5. Configure the production environment variables.
+6. Enable public HTTPS access.
+7. Deploy the application.
+8. Verify the health endpoint, authentication, inventory functionality, and database persistence after redeployment.
+
+The intended hosting plan is Railway Free. Service availability is subject to the plan's resource and usage limits.
+
+## Database Persistence
+
+The SQLite database must be stored outside the application build directory in production.
+
+On Railway, the database must be located at:
+
+```text
+/data/storagemap.db
+```
+
+A persistent volume is required to preserve data across application deployments and restarts.
+
+Local database files, SQLite journal files, environment files, and generated build files are excluded from version control.
+
+Persistent storage is not a substitute for database backups.
+
+## Current Limitations
+
+- Item category assignment and category management are not yet available through the application interface.
+- Storage location icon customization is not yet available.
+- Password reset and email verification are not implemented.
+- Authentication rate limits are stored in memory and reset when the server restarts.
+- The production architecture is intended for a single service instance using SQLite.
+- Some frontend development and build dependencies have unresolved audit findings.
+- Automated production database backups are not configured.
+- Live Railway deployment and persistent volume verification are pending.

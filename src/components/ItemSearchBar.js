@@ -59,6 +59,7 @@ function ItemSearchBar({ inventory, locationId = null, onSelectResult }) {
         </svg>
         <input
           type="search"
+          name="itemSearch"
           className="inventory-search-input"
           value={query}
           onChange={event => setQuery(event.target.value)}
