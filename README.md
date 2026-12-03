@@ -2,6 +2,8 @@
 
 A web application for organizing household belongings, managing storage locations, and quickly finding stored items.
 
+**Live application:** [StorageMap](https://storagemap-production.up.railway.app/)
+
 ## Favorite Quote
 
 > "But what is grief, if not love persevering?"
@@ -51,7 +53,7 @@ A web application for organizing household belongings, managing storage location
 | Frontend testing | Jest and React Testing Library |
 | Backend testing | Node.js test runner |
 | Backend linting | ESLint |
-| Planned hosting | Railway |
+| Hosting | Railway |
 
 ## Architecture
 
@@ -206,9 +208,12 @@ npm ci --prefix backend
 
 When running on Railway, StorageMap also uses Railway-provided environment variables to validate the persistent volume configuration and determine the client IP for authentication rate limiting.
 
-## Planned Railway Deployment
+## Railway Deployment
 
-StorageMap is designed to run as a single Railway service with a persistent SQLite volume.
+StorageMap is deployed on Railway as a single Express service with a persistent SQLite volume.
+
+- Live application: https://storagemap-production.up.railway.app/
+- API healthcheck: https://storagemap-production.up.railway.app/api/health
 
 ### Service Configuration
 
@@ -218,6 +223,7 @@ StorageMap is designed to run as a single Railway service with a persistent SQLi
 | Root directory | `/` |
 | Builder | Railpack |
 | Node.js version | 24.x |
+| Region | US East (Virginia) |
 | Build command | `npm run build:production` |
 | Start command | `npm run start:production` |
 | Healthcheck path | `/api/health` |
@@ -233,22 +239,47 @@ StorageMap is designed to run as a single Railway service with a persistent SQLi
 ```dotenv
 NODE_ENV=production
 DATABASE_PATH=/data/storagemap.db
+RAILPACK_NO_SPA=1
 ```
 
 Railway supplies the `PORT` environment variable automatically.
+
+The `RAILPACK_NO_SPA` variable disables automatic static-site detection so that StorageMap runs through its Express production server.
 
 ### Deployment Procedure
 
 1. Create a Railway project connected to the GitHub repository.
 2. Configure the service to deploy from the `main` branch.
-3. Apply the build, start, and healthcheck settings.
-4. Attach a persistent volume mounted at `/data`.
-5. Configure the production environment variables.
-6. Enable public HTTPS access.
+3. Apply the build, start, healthcheck, and restart settings.
+4. Enable Serverless.
+5. Attach a persistent volume mounted at `/data`.
+6. Configure the production environment variables.
 7. Deploy the application.
-8. Verify the health endpoint, authentication, inventory functionality, and database persistence after redeployment.
+8. Generate a public HTTPS domain targeting the application's listening port.
+9. Verify the health endpoint, authentication, inventory functionality, and database persistence.
 
-The intended hosting plan is Railway Free. Service availability is subject to the plan's resource and usage limits.
+### Production Verification
+
+The initial production deployment was successfully verified on December 3, 2026.
+
+The following production checks passed:
+
+- Public HTTPS access and API healthcheck.
+- React frontend rendering and backend connectivity.
+- User registration, login, and logout.
+- Secure, HTTP-only session cookies with SameSite=Lax.
+- Storage location and sublocation creation.
+- Item creation, editing, movement, and deletion.
+- Item search and location filtering.
+- Inventory isolation between separate user accounts.
+- Authentication session and inventory persistence after a service restart.
+- Protection against deletion of non-empty storage locations.
+- Persistence of inventory deletions after browser refresh.
+- Session cookie removal after logout.
+
+These checks verify the tested production workflows but do not constitute a comprehensive security audit.
+
+The application was initially deployed using Railway's trial allowance, with Railway Free as the intended long-term hosting plan. Service availability is subject to the plan's resource and usage limits. Serverless is enabled to reduce resource consumption during inactivity.
 
 ## Database Persistence
 
@@ -275,4 +306,7 @@ Persistent storage is not a substitute for database backups.
 - The production architecture is intended for a single service instance using SQLite.
 - Some frontend development and build dependencies have unresolved audit findings.
 - Automated production database backups are not configured.
-- Live Railway deployment and persistent volume verification are pending.
+- Serverless hosting may introduce delays when the application wakes from inactivity.
+- Production resource consumption and long-term Free plan sustainability require monitoring.
+- Database persistence after a service restart has been verified, but persistence after a full redeployment has not yet been independently verified.
+- Railway client IP handling for authentication rate limiting has not yet been independently verified in production.
