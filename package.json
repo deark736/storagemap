@@ -2,6 +2,9 @@
   "name": "storagemap",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
@@ -15,6 +18,8 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
+    "build:production": "npm ci --prefix backend --omit=dev && npm run build",
+    "start:production": "npm start --prefix backend",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },

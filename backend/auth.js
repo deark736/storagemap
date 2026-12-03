@@ -1,4 +1,6 @@
 const express = require('express');
+const { isIP } = require('node:net');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const requireAuth = require('./requireAuth');
 const { hashPassword, verifyPassword } = require('./passwords');
 const {
@@ -9,8 +11,51 @@ const {
   clearSessionCookie
 } = require('./sessions');
 
+function getClientIpKey(req) {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.RAILWAY_ENVIRONMENT_ID
+  ) {
+    const clientIp = req.get('X-Real-IP');
+
+    if (clientIp && isIP(clientIp)) {
+      return ipKeyGenerator(clientIp);
+    }
+  }
+
+  return ipKeyGenerator(req.ip);
+}
+
 function createAuthRouter(db) {
   const router = express.Router();
+
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: getClientIpKey,
+    message: {
+      error: 'Too many login attempts. Please try again later.'
+    }
+  });
+
+  const registrationLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: getClientIpKey,
+    message: {
+      error: 'Too many registration attempts. Please try again later.'
+    }
+  });
 
   const insertUser = db.prepare(`
     INSERT INTO users (username, email, password_hash)
@@ -38,7 +83,7 @@ function createAuthRouter(db) {
     WHERE username = ? OR email = ?
   `);
 
-  router.post('/register', async (req, res, next) => {
+  router.post('/register', registrationLimiter, async (req, res, next) => {
     const { username, email, password } = req.body || {};
 
     if (
@@ -98,7 +143,7 @@ function createAuthRouter(db) {
     }
   });
 
-  router.post('/login', async (req, res, next) => {
+  router.post('/login', loginLimiter, async (req, res, next) => {
     const { identifier, password } = req.body || {};
 
     if (
